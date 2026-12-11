@@ -8,7 +8,9 @@ const seenKey = 'letssplit-session-seen';
 export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const dashboard = path.startsWith('/dashboard');
-  if (!dashboard && path !== '/auth/start' && path !== '/auth/recover') return NextResponse.next();
+  const sessionEndpoint = path === '/auth/session';
+  if (!dashboard && !sessionEndpoint && !path.startsWith('/api/receipts/') &&
+      path !== '/auth/start' && path !== '/auth/recover') return NextResponse.next();
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const legacyKey = 'sb-' + new URL(url).hostname.split('.')[0] + '-auth-token';
@@ -40,6 +42,11 @@ export async function updateSession(request: NextRequest) {
   }).auth;
   const { data: { user }, error } = await auth.getUser();
   if (error && !isMissingSession(error)) {
+    if (sessionEndpoint) {
+      return NextResponse.json({ id: null, canCreateGuest: false }, {
+        status: 503, headers: { 'Cache-Control': 'private, no-store' },
+      });
+    }
     return new NextResponse('Session verification is temporarily unavailable. Please refresh to retry.', {
       status: 503, headers: { 'Cache-Control': 'private, no-store' },
     });
