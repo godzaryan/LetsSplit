@@ -21,7 +21,8 @@ export async function openGuestSession(captcha: () => Promise<string | undefined
       localStorage.setItem(sessionSeen, '1');
       return true;
     }
-    if (!allowNew && (data.session || error || localStorage.getItem(sessionSeen))) return false;
+    if (data.session) throw new Error('Your browser has a session that the server could not confirm. Retry or recover your workspace by email.');
+    if (!allowNew && (error || localStorage.getItem(sessionSeen))) return false;
     if (!verified.canCreateGuest) throw new Error('New guest workspaces are paused. Existing workspaces can still be recovered.');
     const captchaToken = await captcha();
     // An interrupted signup may have reached Auth. Never retry it on a timer.
