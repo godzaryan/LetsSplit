@@ -7,7 +7,7 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
-  if (!user) redirect('/auth/login');
+  if (!user) redirect('/auth/start');
 
   // Fetch group details
   const { data: group, error: groupError } = await supabase
@@ -46,7 +46,7 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
 
   // Check if current user is an approved member
   const currentUserMember = members?.find(m => m.user_id === user.id);
-  if (!currentUserMember || currentUserMember.status === 'pending') {
+  if (!currentUserMember || currentUserMember.status !== 'approved') {
     redirect('/dashboard'); // Deny access to pending users
   }
 

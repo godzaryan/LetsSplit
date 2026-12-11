@@ -1,3 +1,5 @@
+For guest authentication setup, existing-user continuity checks and rollout instructions, see the [authentication runbook](supabase/GUEST_AUTH.md).
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

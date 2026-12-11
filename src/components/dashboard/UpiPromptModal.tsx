@@ -126,6 +126,7 @@ export default function UpiPromptModal({ userId, onComplete }: { userId: string,
           >
             {loading ? 'Verifying...' : 'Link UPI ID & Continue'}
           </button>
+          <button type="button" className="btn-secondary" onClick={onComplete}>Continue without UPI</button>
         </form>
       </div>
     </div>

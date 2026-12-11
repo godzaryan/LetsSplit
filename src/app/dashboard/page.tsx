@@ -8,7 +8,7 @@ export default async function DashboardPage() {
   const supabase = (await createClient()) as any;
   const { data: { user } } = await supabase.auth.getUser();
 
-  if (!user) redirect('/auth/login');
+  if (!user) redirect('/auth/start');
 
   const displayName = user.user_metadata?.full_name || user.email?.split('@')[0] || 'User';
 
@@ -20,7 +20,8 @@ export default async function DashboardPage() {
       groups ( id, name, icon_url, currency )
     `)
     .eq('user_id', user.id)
-    .eq('is_ghost', false);
+    .eq('is_ghost', false)
+    .eq('status', 'approved');
 
   const totalGroups = memberships?.length || 0;
   const userMemberIds = memberships?.map((m: any) => m.id) || [];

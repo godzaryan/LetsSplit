@@ -8,7 +8,7 @@ import GroupOnboardingWizard from './GroupOnboardingWizard';
 import JoinGroupModal from './JoinGroupModal';
 import UpiPromptModal from './UpiPromptModal';
 import AnimatedIcon from '@/components/ui/AnimatedIcon';
-import { LayoutDashboard, Plus, LogIn, LogOut, ChevronRight, ChevronDown, Menu, X } from 'lucide-react';
+import { LayoutDashboard, Plus, LogIn, KeyRound, ChevronRight, ChevronDown, Menu, X } from 'lucide-react';
 
 interface Group {
   id: string;
@@ -60,35 +60,25 @@ export default function DashboardShell({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
   const router = useRouter();
-  const supabase = createClient();
+  useEffect(() => {
+    try { localStorage.setItem('letssplit.session-seen', '1'); } catch { /* Storage unavailable */ }
+    const { data } = createClient().auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') window.location.replace('/auth/recover');
+      if (session && user?.id && session.user.id !== user.id) window.location.reload();
+    });
+    const revalidate = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener('pageshow', revalidate);
+    return () => {
+      data.subscription.unsubscribe();
+      window.removeEventListener('pageshow', revalidate);
+    };
+  }, [user?.id]);
 
   useEffect(() => {
     if (user && !user.upi_id) {
       setShowUpiPrompt(true);
     }
   }, [user]);
-
-  const handleSignOut = async () => {
-    try {
-      // 1. Clear client-side auth state (removes localStorage tokens)
-      await supabase.auth.signOut();
-    } catch (error) {
-      console.error('Error clearing client session:', error);
-    }
-
-    try {
-      // 2. Call the server-side API route to reliably clear all HTTP cookies
-      const response = await fetch('/auth/signout', { method: 'POST' });
-      if (response.redirected) {
-        window.location.href = response.url;
-      } else {
-        window.location.href = '/';
-      }
-    } catch (error) {
-      console.error('Error during sign out:', error);
-      window.location.href = '/';
-    }
-  };
 
   const getGroupInitial = (name: string) => {
     return name.charAt(0).toUpperCase();
@@ -345,7 +335,7 @@ export default function DashboardShell({
                   <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px', wordBreak: 'break-all' }}>{user?.email}</p>
                 </div>
                 <button
-                  onClick={handleSignOut}
+                  onClick={() => router.push('/auth/recover')}
                   style={{
                     width: '100%',
                     padding: '12px 16px',
@@ -372,8 +362,8 @@ export default function DashboardShell({
                     e.currentTarget.style.paddingLeft = '16px';
                   }}
                 >
-                  <AnimatedIcon icon={LogOut} size={16} animationType="none" />
-                  Sign Out
+                  <AnimatedIcon icon={KeyRound} size={16} animationType="none" />
+                  Recovery &amp; device access
                 </button>
               </div>
             )}

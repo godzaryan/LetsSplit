@@ -2,7 +2,7 @@ import { createClient } from '@/lib/supabase/client';
 
 /**
  * Upload a receipt image to Supabase Storage
- * Returns the public URL of the uploaded file
+ * Returns its stable, group-prefixed object path
  */
 export async function uploadReceipt(
   file: File,
@@ -24,12 +24,7 @@ export async function uploadReceipt(
 
   if (error) throw error;
 
-  // Get signed URL (valid for 1 hour)
-  const { data: urlData } = await supabase.storage
-    .from('receipts')
-    .createSignedUrl(data.path, 3600);
-
-  return urlData?.signedUrl || data.path;
+  return data.path;
 }
 
 /**

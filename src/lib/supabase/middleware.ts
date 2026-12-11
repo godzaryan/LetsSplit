@@ -1,7 +1,10 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { isMissingSession } from './session-errors';
 
 export async function updateSession(request: NextRequest) {
+  if (!request.nextUrl.pathname.startsWith('/dashboard')) return NextResponse.next();
+  const hadCredential = request.cookies.getAll().some(({ name }) => /^sb-letssplit-auth-token(?:\.\d+)?$/.test(name));
   let supabaseResponse = NextResponse.next({
     request,
   });
@@ -32,28 +35,21 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  // Refresh the session
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  // Protected routes — redirect to login if not authenticated
-  const isAuthPage = request.nextUrl.pathname.startsWith('/auth');
-  const isPublicPage = request.nextUrl.pathname === '/';
-  const isApiRoute = request.nextUrl.pathname.startsWith('/api');
-
-  if (!user && !isAuthPage && !isPublicPage && !isApiRoute) {
-    const url = request.nextUrl.clone();
-    url.pathname = '/auth/login';
-    return NextResponse.redirect(url);
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error && !isMissingSession(error)) {
+    return new NextResponse('Session verification is temporarily unavailable. Please refresh to retry.', {
+      status: 503, headers: { 'Cache-Control': 'private, no-store' },
+    });
   }
-
-  // If logged in user visits auth pages, redirect to dashboard
-  if (user && isAuthPage) {
-    const url = request.nextUrl.clone();
-    url.pathname = '/dashboard';
-    return NextResponse.redirect(url);
+  if (!user) {
+    const url = new URL('/auth/start', request.url);
+    url.searchParams.set('next', request.nextUrl.pathname);
+    if (hadCredential) url.searchParams.set('returning', '1');
+    const response = NextResponse.redirect(url);
+    for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie);
+    response.headers.set('Cache-Control', 'private, no-store');
+    return response;
   }
-
+  supabaseResponse.headers.set('Cache-Control', 'private, no-store');
   return supabaseResponse;
 }

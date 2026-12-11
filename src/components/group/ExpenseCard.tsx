@@ -250,7 +250,7 @@ export default function ExpenseCard({
           {expense.receipt_url && (
             <div style={{ marginTop: '12px' }}>
               <a
-                href={expense.receipt_url}
+                href={`/api/receipts/${expense.id}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{

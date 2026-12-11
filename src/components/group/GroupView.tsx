@@ -118,6 +118,8 @@ export default function GroupView({
   };
 
   // Calculate net balances
+  const approvedMembers = members.filter(m => m.status === 'approved');
+
   const netBalances = useMemo(() => {
     const balances: Record<string, number> = {};
 
@@ -653,7 +655,7 @@ export default function GroupView({
       {showAddExpense && (
         <AddExpenseModal
           groupId={group.id}
-          members={members}
+          members={expenseToEdit ? members : approvedMembers}
           currency={group.currency}
           currencySymbol={currencySymbol}
           currentMemberId={currentMemberId}
@@ -673,7 +675,7 @@ export default function GroupView({
       {showManageRecurring && (
         <ManageRecurringExpensesModal
           group={group}
-          members={members}
+          members={approvedMembers}
           currencySymbol={currencySymbol}
           currentMemberId={currentMemberId}
           recurringExpenses={recurringExpenses}
@@ -686,7 +688,7 @@ export default function GroupView({
       {showSettleUp && (
         <SettleUpModal
           groupId={group.id}
-          members={members}
+          members={approvedMembers}
           simplifiedDebts={simplifiedDebts}
           currencySymbol={currencySymbol}
           getMemberName={getMemberName}

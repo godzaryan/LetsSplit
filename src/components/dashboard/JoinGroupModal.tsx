@@ -25,48 +25,9 @@ export default function JoinGroupModal({ onClose }: { onClose: () => void }) {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not authenticated');
 
-      // Find group by invite code
-      const { data: group, error: findError } = await supabase
-        .from('groups')
-        .select('id, name, invite_code, invite_expires_at')
-        .eq('invite_code', inviteCode.trim())
-        .single();
-
-      if (findError || !group) {
-        throw new Error('Invalid invite code. Please check and try again.');
-      }
-
-      // Check if invite has expired
-      if (group.invite_expires_at && new Date(group.invite_expires_at) < new Date()) {
-        throw new Error('This invite code has expired.');
-      }
-
-      // Check if already a member or pending
-      const { data: existing } = await supabase
-        .from('group_members')
-        .select('id, status')
-        .eq('group_id', group.id)
-        .eq('user_id', user.id)
-        .maybeSingle();
-
-      if (existing) {
-        if (existing.status === 'pending') {
-          throw new Error('Your request to join is already pending approval.');
-        }
-        throw new Error('You are already a member of this group!');
-      }
-
-      // Join the group as pending
-      const { error: joinError } = await supabase
-        .from('group_members')
-        .insert({
-          group_id: group.id,
-          user_id: user.id,
-          role: 'member',
-          status: 'pending',
-          added_by: user.id,
-        });
-
+      const { error: joinError } = await supabase.rpc('request_group_membership', {
+        p_invite_code: inviteCode.trim(),
+      });
       if (joinError) throw joinError;
 
       setSuccess(true);

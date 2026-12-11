@@ -37,6 +37,8 @@ export default {
 
     // Remove headers that Cloudflare shouldn't forward
     headers.delete('host');
+    headers.delete('cookie');
+    headers.delete('sb-forwarded-for');
 
     try {
       const response = await fetch(targetUrl, {
@@ -50,6 +52,8 @@ export default {
 
       // Clone response and add CORS headers
       const responseHeaders = new Headers(response.headers);
+      responseHeaders.set('Cache-Control', 'private, no-store');
+      responseHeaders.delete('set-cookie');
       Object.entries(CORS_HEADERS).forEach(([key, value]) => {
         responseHeaders.set(key, value);
       });
@@ -59,8 +63,6 @@ export default {
         let location = responseHeaders.get('Location');
         if (location) {
           // Only rewrite direct redirects (e.g. email confirmations, magic links)
-          // Do NOT rewrite encoded URLs (like redirect_uri for Google OAuth)
-          // because Supabase backend hardcodes its own URL during the token exchange!
           if (location.startsWith(env.SUPABASE_URL)) {
              location = location.replace(env.SUPABASE_URL, url.origin);
           }

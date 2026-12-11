@@ -15,10 +15,10 @@ export default function TermsAndConditionsPage() {
           <p><strong>Important Disclaimer:</strong> LetsSplit is purely a ledger and calculation tool. We are not a bank, a payment processor, or a financial institution. We do not handle actual money transfers, nor do we enforce the collection of debts. The responsibility to actually transfer funds and settle balances lies entirely between you and the other users in your groups.</p>
 
           <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginTop: '16px' }}>2. User Accounts</h2>
-          <p>To use most features of LetsSplit, you'll need to create an account.</p>
+          <p>LetsSplit opens a workspace using a saved session or a new guest identity. You can add a verified email to recover access.</p>
           <ul style={{ listStyleType: 'disc', paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <li><strong>Accuracy:</strong> You agree to provide accurate and current information when setting up your account.</li>
-            <li><strong>Security:</strong> You are responsible for keeping your password safe. If you suspect someone else has gained access to your account, please notify us immediately.</li>
+            <li><strong>Security:</strong> You are responsible for protecting your device session and recovery email. If you suspect someone else has gained access to your account, please notify us immediately.</li>
             <li><strong>Eligibility:</strong> You must be at least 13 years old to use LetsSplit.</li>
           </ul>
 

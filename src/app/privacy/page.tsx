@@ -12,7 +12,7 @@ export default function PrivacyPolicyPage() {
 
           <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginTop: '16px' }}>1. Information We Collect</h2>
           <ul style={{ listStyleType: 'disc', paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <li><strong>Account Details:</strong> When you sign up, we collect your email address, a display name, and your password. We need this to set up your account and let you log in securely.</li>
+            <li><strong>Account Details:</strong> Opening LetsSplit creates a guest identity if this browser has no saved session. Your browser stores session credentials. You can verify an email address for recovery.</li>
             <li><strong>Expense & Group Data:</strong> The core of our app is tracking shared expenses. We store the groups you create, the expenses you log (including amounts, descriptions, and dates), and how you choose to split those expenses. This data is essential for the app to function.</li>
             <li><strong>Receipt Images:</strong> If you choose to upload a photo of a receipt for an expense, we store that image so you and your group members can view it later.</li>
             <li><strong>Basic Device Information:</strong> We automatically collect some basic, non-personally identifiable technical information (like your device model, operating system version, and general crash logs) to help us troubleshoot bugs and improve the app's performance.</li>
@@ -22,17 +22,17 @@ export default function PrivacyPolicyPage() {
           <p>We don't collect data just for the sake of it. Here’s exactly what we do with the information you entrust to us:</p>
           <ul style={{ listStyleType: 'disc', paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <li><strong>To run the app:</strong> We use your data to calculate balances, sync expenses across your group members, and provide the core functionality of LetsSplit.</li>
-            <li><strong>To keep you informed:</strong> We may use your email to send you important updates about your account (like a password reset link) or major changes to our services. We won't spam you.</li>
+            <li><strong>To keep you informed:</strong> We may use your email to send you important updates about your account (such as a recovery code) or major changes to our services. We won't spam you.</li>
             <li><strong>To improve the experience:</strong> Crash logs and basic usage analytics help our developers figure out what’s working, what’s broken, and how we can make the app faster and more reliable.</li>
           </ul>
 
           <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginTop: '16px' }}>3. How We Share Your Information</h2>
           <p>Let's be incredibly clear: <strong>We do not sell your personal data to third parties. Ever.</strong></p>
-          <p>The only time your information is shared is within the context of the app itself. When you join a group, your display name and the expenses you log or participate in are visible to the other members of that specific group. Outside of your groups, your financial data is completely private.</p>
+          <p>When you join a group, your display name and the expenses you log or participate in are visible to the other members of that specific group. Opening a payment QR sends the payment details to the QR rendering service.</p>
           <p>We may use trusted third-party services (like secure cloud hosting providers) to store and process our data. These providers are bound by strict confidentiality agreements and are only permitted to use your data to help us run LetsSplit.</p>
 
           <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginTop: '16px' }}>4. Data Security</h2>
-          <p>We take your security very seriously. All data sent between your device and our servers is encrypted in transit using industry-standard protocols (HTTPS/TLS). Your passwords are securely hashed and never stored in plain text. While no system is 100% immune to breaches, we employ strict security measures to protect your account and financial data from unauthorized access.</p>
+          <p>We take your security very seriously. All data sent between your device and our servers is encrypted in transit using industry-standard protocols (HTTPS/TLS). Supabase Auth verifies your session and recovery codes. While no system is 100% immune to breaches, we employ strict security measures to protect your account and financial data from unauthorized access.</p>
 
           <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginTop: '16px' }}>5. Your Rights and Data Deletion</h2>
           <p>You own your data. You have the right to:</p>

@@ -11,7 +11,7 @@ export default async function DashboardLayout({
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect('/auth/login');
+    redirect('/auth/start');
   }
 
   // Fetch user's groups
@@ -19,6 +19,7 @@ export default async function DashboardLayout({
     .from('group_members')
     .select(`
       id,
+      group_id,
       role,
       status,
       groups (
@@ -39,10 +40,10 @@ export default async function DashboardLayout({
     .single();
 
   const groups = memberships?.map((m: any) => ({
-    id: m.groups.id,
-    name: m.groups.name,
-    icon_url: m.groups.icon_url,
-    currency: m.groups.currency,
+    id: m.group_id,
+    name: m.groups?.name || 'Pending group',
+    icon_url: m.groups?.icon_url,
+    currency: m.groups?.currency,
     role: m.role,
     status: m.status,
     memberId: m.id,

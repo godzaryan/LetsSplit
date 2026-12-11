@@ -19,18 +19,28 @@ async function handleRequest(request: NextRequest, { params }: { params: Promise
   const headers = new Headers(request.headers);
   // Remove host so the fetch uses the target URL's host naturally
   headers.delete('host');
+  headers.delete('cookie'); // Supabase uses the SDK bearer token, never app cookies.
+  headers.delete('sb-forwarded-for');
+
 
   try {
     const response = await fetch(targetUrl, {
       method: request.method,
       headers,
       body: request.method !== 'GET' && request.method !== 'HEAD' ? request.body : undefined,
-      redirect: 'manual', // Intercept redirects so we can rewrite the Location header
+      redirect: 'manual',
+      cache: 'no-store',
     });
 
     const responseHeaders = new Headers(response.headers);
 
-    // If Supabase sends a redirect (e.g. OAuth callbacks, Magic Links)
+    responseHeaders.set('Cache-Control', 'private, no-store');
+    responseHeaders.delete('set-cookie');
+    if (request.method === 'GET' && targetPath.startsWith('storage/v1/object/')) {
+      responseHeaders.set('Content-Security-Policy', "sandbox; default-src 'none'");
+      responseHeaders.set('X-Content-Type-Options', 'nosniff');
+    }
+    // Keep upstream redirects on the proxy.
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       let location = responseHeaders.get('Location');
       if (location) {
@@ -47,9 +57,9 @@ async function handleRequest(request: NextRequest, { params }: { params: Promise
       statusText: response.statusText,
       headers: responseHeaders,
     });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { error: 'Proxy error', message: error.message },
+      { error: 'Upstream service unavailable' },
       { status: 502 }
     );
   }
