@@ -33,7 +33,7 @@ interface GroupViewProps {
 
 export default function GroupView({
   group,
-  members,
+  members: accessRows,
   expenses,
   settlements,
   currentUserId,
@@ -55,7 +55,6 @@ export default function GroupView({
   const [searchQuery, setSearchQuery] = useState('');
   const [labelFilter, setLabelFilter] = useState('All');
   const [memberFilter, setMemberFilter] = useState('All');
-  const [typeFilter, setTypeFilter] = useState('All');
   const [timeFilter, setTimeFilter] = useState('This Month');
   const [sortBy, setSortBy] = useState('date-desc');
   const [viewMode, setViewMode] = useState<'comfortable' | 'compact'>('comfortable');
@@ -70,7 +69,6 @@ export default function GroupView({
         const p = JSON.parse(saved);
         if (p.labelFilter) setLabelFilter(p.labelFilter);
         if (p.memberFilter) setMemberFilter(p.memberFilter);
-        if (p.typeFilter) setTypeFilter(p.typeFilter);
         if (p.timeFilter) setTimeFilter(p.timeFilter);
         if (p.sortBy) setSortBy(p.sortBy);
         if (p.viewMode) setViewMode(p.viewMode);
@@ -80,9 +78,9 @@ export default function GroupView({
 
   // Save prefs when they change
   useEffect(() => {
-    const prefs = { labelFilter, memberFilter, typeFilter, timeFilter, sortBy, viewMode };
+    const prefs = { labelFilter, memberFilter, timeFilter, sortBy, viewMode };
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-  }, [labelFilter, memberFilter, typeFilter, timeFilter, sortBy, viewMode, PREFS_KEY]);
+  }, [labelFilter, memberFilter, timeFilter, sortBy, viewMode, PREFS_KEY]);
 
   const router = useRouter();
   const supabase = createClient();
@@ -109,16 +107,26 @@ export default function GroupView({
 
   const currencySymbol = group.currency === 'INR' ? '₹' : group.currency === 'USD' ? '$' : group.currency === 'EUR' ? '€' : '£';
 
+  const members = useMemo(() => accessRows.filter(m => m.status === 'approved' && m.roster_state !== 'access'), [accessRows]);
   // Get member name helper
   const getMemberName = (memberId: string) => {
     const member = members.find((m: any) => m.id === memberId);
     if (!member) return 'Unknown';
-    if (member.is_ghost) return member.ghost_name;
+    if (member.roster_name) return member.roster_name;
     return member.users?.display_name || member.users?.email?.split('@')[0] || 'Unknown';
   };
 
   // Calculate net balances
-  const approvedMembers = members.filter(m => m.status === 'approved');
+  const approvedMembers = members.filter(m => m.roster_state !== 'archived');
+
+  function openNewExpense() {
+    if (!approvedMembers.length) {
+      setActiveTab('members');
+      return;
+    }
+    setExpenseToEdit(null);
+    setShowAddExpense(true);
+  }
 
   const netBalances = useMemo(() => {
     const balances: Record<string, number> = {};
@@ -198,31 +206,9 @@ export default function GroupView({
 
   // Stats
   const totalExpenses = expenses.reduce((sum: number, e: any) => sum + Number(e.total_amount), 0);
-  // Calculate unpaid scheduled expenses for the current user visually
-  let unpaidScheduled = 0;
-  const nowForCycle = new Date();
-  const currentCycleStr = `${nowForCycle.getUTCFullYear()}-${String(nowForCycle.getUTCMonth() + 1).padStart(2, '0')}-01`;
-  
-  recurringExpenses?.forEach((r: any) => {
-    const isSettled = expenses.some((e: any) => {
-      if (r.cycle === 'one-time') return e.recurring_expense_id === r.id;
-      return e.recurring_expense_id === r.id && e.cycle_date === currentCycleStr;
-    });
-    
-    if (!isSettled) {
-      r.recurring_expense_splits?.forEach((s: any) => {
-        if (s.member_id === currentMemberId) {
-          unpaidScheduled += Number(s.amount_owed);
-        }
-      });
-    }
-  });
-
-  const myBalance = (netBalances[currentMemberId] || 0) - unpaidScheduled;
-
   const tabs = [
     { key: 'expenses', label: 'Expenses', icon: <AnimatedIcon animationType="hover-bounce"><ClipboardList size={16} color="currentColor" /></AnimatedIcon> },
-    { key: 'members', label: `Members (${members.length})`, icon: <AnimatedIcon animationType="hover-bounce"><Users size={16} color="currentColor" /></AnimatedIcon> },
+    { key: 'members', label: `Members (${approvedMembers.length})`, icon: <AnimatedIcon animationType="hover-bounce"><Users size={16} color="currentColor" /></AnimatedIcon> },
     { key: 'maid', label: 'Maid', icon: <AnimatedIcon animationType="hover-bounce"><UserCheck size={16} color="currentColor" /></AnimatedIcon> },
     { key: 'cylinder', label: 'Cylinder', icon: <AnimatedIcon animationType="hover-bounce"><Flame size={16} color="currentColor" /></AnimatedIcon> },
     { key: 'audit', label: 'Audit Log', icon: <AnimatedIcon animationType="hover-bounce"><ScrollText size={16} color="currentColor" /></AnimatedIcon> },
@@ -249,20 +235,6 @@ export default function GroupView({
       const owes = e.expense_splits?.some((s: any) => s.member_id === memberFilter && s.amount_owed > 0);
       return paidBy || owes;
     });
-  }
-
-  if (typeFilter !== 'All') {
-    if (typeFilter === 'You Paid') {
-      processedExpenses = processedExpenses.filter(e => e.expense_payers?.some((p: any) => p.member_id === currentMemberId));
-    } else if (typeFilter === 'You Owe') {
-      processedExpenses = processedExpenses.filter(e => e.expense_splits?.some((s: any) => s.member_id === currentMemberId && s.amount_owed > 0));
-    } else if (typeFilter === 'Involved') {
-      processedExpenses = processedExpenses.filter(e => {
-        const paidBy = e.expense_payers?.some((p: any) => p.member_id === currentMemberId);
-        const owes = e.expense_splits?.some((s: any) => s.member_id === currentMemberId && s.amount_owed > 0);
-        return paidBy || owes;
-      });
-    }
   }
 
   if (timeFilter !== 'All Time') {
@@ -355,17 +327,7 @@ export default function GroupView({
                 <span style={{ color: 'var(--text-muted)' }}>Total Spend: </span>
                 <span style={{ fontWeight: 700, color: 'white' }}>{currencySymbol}{totalExpenses.toFixed(2)}</span>
               </div>
-              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '8px 16px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Your Balance: </span>
-                <span style={{
-                  fontWeight: 700,
-                  color: myBalance > 0.01 ? 'var(--accent-success)' : myBalance < -0.01 ? 'var(--accent-danger)' : 'white',
-                }}>
-                  {myBalance > 0.01 ? `+${currencySymbol}${myBalance.toFixed(2)}` :
-                   myBalance < -0.01 ? `-${currencySymbol}${Math.abs(myBalance).toFixed(2)}` :
-                   'Settled up'}
-                </span>
-              </div>
+
             </div>
           </div>
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
@@ -375,8 +337,8 @@ export default function GroupView({
             <button className="btn-secondary" onClick={() => setShowSettleUp(true)} style={{ padding: '10px 16px', fontSize: '14px' }}>
               Settle Up
             </button>
-            <button className="btn-primary" onClick={() => { setExpenseToEdit(null); setShowAddExpense(true); }} style={{ padding: '10px 20px', fontSize: '14px', fontWeight: 600 }}>
-              + Add Expense
+            <button className="btn-primary" onClick={openNewExpense} style={{ padding: '10px 20px', fontSize: '14px', fontWeight: 600 }}>
+              {approvedMembers.length ? '+ Add Expense' : '+ Add first roster member'}
             </button>
           </div>
         </div>
@@ -493,18 +455,7 @@ export default function GroupView({
                           ]}
                         />
                       </div>
-                      <div style={{ flex: '1 1 140px', minWidth: '140px' }}>
-                        <CustomSelect
-                          value={typeFilter}
-                          onChange={setTypeFilter}
-                          options={[
-                            { value: 'All', label: 'All Types' },
-                            { value: 'Involved', label: 'I am involved' },
-                            { value: 'You Paid', label: 'I paid' },
-                            { value: 'You Owe', label: 'I owe' }
-                          ]}
-                        />
-                      </div>
+
                       <div style={{ flex: '1 1 140px', minWidth: '140px' }}>
                         <CustomSelect
                           value={timeFilter}
@@ -549,7 +500,7 @@ export default function GroupView({
                       {expenses.length === 0 ? 'Add your first expense to start tracking who owes what.' : 'Try changing or removing the label filter.'}
                     </p>
                     {expenses.length === 0 && (
-                      <button className="btn-primary" onClick={() => { setExpenseToEdit(null); setShowAddExpense(true); }} style={{ padding: '12px 24px', fontSize: '15px' }}>
+                      <button className="btn-primary" onClick={openNewExpense} style={{ padding: '12px 24px', fontSize: '15px' }}>
                         + Add First Expense
                       </button>
                     )}
@@ -579,8 +530,7 @@ export default function GroupView({
             {activeTab === 'members' && (
               <MembersPanel
                 group={group}
-                members={members}
-                currentUserId={currentUserId}
+                members={accessRows}
                 currentRole={currentRole}
               />
             )}
@@ -655,7 +605,10 @@ export default function GroupView({
       {showAddExpense && (
         <AddExpenseModal
           groupId={group.id}
-          members={expenseToEdit ? members : approvedMembers}
+          members={members.filter(m => m.roster_state !== 'archived' ||
+            [expenseToEdit, recurringToPay?.template].some(e =>
+              [e?.expense_splits, e?.expense_payers, e?.recurring_expense_splits, e?.recurring_expense_payers]
+                .some(rows => rows?.some((row: { member_id: string }) => row.member_id === m.id))))}
           currency={group.currency}
           currencySymbol={currencySymbol}
           currentMemberId={currentMemberId}
@@ -675,7 +628,7 @@ export default function GroupView({
       {showManageRecurring && (
         <ManageRecurringExpensesModal
           group={group}
-          members={approvedMembers}
+          members={members}
           currencySymbol={currencySymbol}
           currentMemberId={currentMemberId}
           recurringExpenses={recurringExpenses}
@@ -688,7 +641,7 @@ export default function GroupView({
       {showSettleUp && (
         <SettleUpModal
           groupId={group.id}
-          members={approvedMembers}
+          members={members}
           simplifiedDebts={simplifiedDebts}
           currencySymbol={currencySymbol}
           getMemberName={getMemberName}

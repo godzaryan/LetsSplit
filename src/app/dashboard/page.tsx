@@ -24,17 +24,12 @@ export default async function DashboardPage() {
     .eq('status', 'approved');
 
   const totalGroups = memberships?.length || 0;
-  const userMemberIds = memberships?.map((m: any) => m.id) || [];
   const groupIds = memberships?.map((m: any) => m.group_id) || [];
 
-  let globalOwe = 0;
-  let globalOwed = 0;
   let thisMonthSpend = 0;
   let lastMonthSpend = 0;
   let categorySpend: Record<string, number> = {};
   let groupTotalSpend: Record<string, number> = {};
-  let groupMySpend: Record<string, number> = {};
-  let groupBalances: Record<string, number> = {};
   let largestExpense: any = null;
   let largestExpenseAmount = 0;
   let recentActivity: any[] = [];
@@ -44,80 +39,52 @@ export default async function DashboardPage() {
     const { data: expenses } = await supabase
       .from('expenses')
       .select(`
-        id, group_id, total_amount, date, description, labels,
-        expense_payers ( member_id, amount_paid ),
-        expense_splits ( member_id, amount_owed )
+        id, group_id, total_amount, date, description, labels
       `)
       .in('group_id', groupIds)
       .eq('is_deleted', false);
-
-    const { data: settlements } = await supabase
-      .from('settlements')
-      .select('*')
-      .in('group_id', groupIds);
 
     const now = new Date();
     const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
     expenses?.forEach((exp: any) => {
-      const userPaid = exp.expense_payers?.filter((p: any) => userMemberIds.includes(p.member_id)).reduce((sum: number, p: any) => sum + Number(p.amount_paid), 0) || 0;
-      const userOwes = exp.expense_splits?.filter((s: any) => userMemberIds.includes(s.member_id)).reduce((sum: number, s: any) => sum + Number(s.amount_owed), 0) || 0;
-      
-      groupBalances[exp.group_id] = (groupBalances[exp.group_id] || 0) + (userPaid - userOwes);
-      groupTotalSpend[exp.group_id] = (groupTotalSpend[exp.group_id] || 0) + Number(exp.total_amount);
-      groupMySpend[exp.group_id] = (groupMySpend[exp.group_id] || 0) + userPaid;
+      const amount = Number(exp.total_amount);
+      groupTotalSpend[exp.group_id] = (groupTotalSpend[exp.group_id] || 0) + amount;
 
       const expDate = new Date(exp.date);
       const isThisMonth = expDate.getMonth() === now.getMonth() && expDate.getFullYear() === now.getFullYear();
       const isLastMonth = expDate.getMonth() === lastMonthDate.getMonth() && expDate.getFullYear() === lastMonthDate.getFullYear();
 
       if (isThisMonth) {
-        thisMonthSpend += userOwes;
+        thisMonthSpend += amount;
 
         // Categories tracking
-        if (userOwes > 0) {
+        if (amount > 0) {
           if (exp.labels && exp.labels.length > 0) {
             exp.labels.forEach((label: string) => {
-              categorySpend[label] = (categorySpend[label] || 0) + (userOwes / exp.labels.length);
+              categorySpend[label] = (categorySpend[label] || 0) + (amount / exp.labels.length);
             });
           } else {
-            categorySpend['Uncategorized'] = (categorySpend['Uncategorized'] || 0) + userOwes;
+            categorySpend['Uncategorized'] = (categorySpend['Uncategorized'] || 0) + amount;
           }
 
           // Largest Expense
-          if (userOwes > largestExpenseAmount) {
-            largestExpenseAmount = userOwes;
+          if (amount > largestExpenseAmount) {
+            largestExpenseAmount = amount;
             largestExpense = exp;
           }
         }
       } else if (isLastMonth) {
-        lastMonthSpend += userOwes;
+        lastMonthSpend += amount;
       }
     });
 
-    settlements?.forEach((s: any) => {
-      const amount = Number(s.amount);
-      if (userMemberIds.includes(s.from_member)) {
-        groupBalances[s.group_id] = (groupBalances[s.group_id] || 0) + amount;
-      }
-      if (userMemberIds.includes(s.to_member)) {
-        groupBalances[s.group_id] = (groupBalances[s.group_id] || 0) - amount;
-      }
-    });
-
-    Object.values(groupBalances).forEach(balance => {
-      if (balance > 0.01) globalOwed += balance;
-      else if (balance < -0.01) globalOwe += Math.abs(balance);
-    });
-
-    // Add unpaid scheduled expenses to "You Owe" visually
-    let unpaidScheduled = 0;
     const nowForCycle = new Date();
     const currentCycleStr = `${nowForCycle.getUTCFullYear()}-${String(nowForCycle.getUTCMonth() + 1).padStart(2, '0')}-01`;
 
     const { data: recurring } = await supabase
       .from('recurring_expenses')
-      .select('id, name, amount, group_id, cycle, recurring_expense_splits(member_id, amount_owed)')
+      .select('id, name, amount, group_id, cycle')
       .in('group_id', groupIds)
       .eq('is_active', true);
 
@@ -153,32 +120,12 @@ export default async function DashboardPage() {
       });
       
       if (!isSettled) {
-        let userShare = 0;
-        
-        if (r.name.toLowerCase() === 'maid' && maidTargets[r.group_id] !== undefined) {
-           const totalTarget = maidTargets[r.group_id];
-           r.recurring_expense_splits?.forEach((s: any) => {
-             if (userMemberIds.includes(s.member_id)) {
-               const percentage = Number(r.amount) > 0 ? Number(s.amount_owed) / Number(r.amount) : 0;
-               userShare += totalTarget * percentage;
-             }
-           });
-        } else {
-           r.recurring_expense_splits?.forEach((s: any) => {
-             if (userMemberIds.includes(s.member_id)) {
-               userShare += Number(s.amount_owed);
-             }
-           });
-        }
-
-        if (userShare > 0) {
-          upcomingBills.push({ name: r.name, amount: userShare, groupId: r.group_id, cycle: r.cycle });
-          unpaidScheduled += userShare;
-        }
+        const amount = r.name.toLowerCase() === 'maid'
+          ? maidTargets[r.group_id] ?? Number(r.amount)
+          : Number(r.amount);
+        if (amount > 0) upcomingBills.push({ name: r.name, amount, groupId: r.group_id, cycle: r.cycle });
       }
     });
-
-    globalOwe += unpaidScheduled;
 
     const { data: logs } = await supabase
       .from('audit_logs')
@@ -259,8 +206,6 @@ export default async function DashboardPage() {
           }}>
             {[
               { label: 'Total Groups', value: totalGroups.toString(), icon: <AnimatedIcon animationType="hover-bounce"><Users size={20} color="currentColor" /></AnimatedIcon>, color: 'var(--accent-primary-light)' },
-              { label: 'You Owe', value: `${currencySymbol}${globalOwe.toFixed(2)}`, icon: <AnimatedIcon animationType="hover-bounce"><Upload size={20} color="currentColor" /></AnimatedIcon>, color: 'var(--accent-danger)' },
-              { label: 'You\'re Owed', value: `${currencySymbol}${globalOwed.toFixed(2)}`, icon: <AnimatedIcon animationType="hover-bounce"><Download size={20} color="currentColor" /></AnimatedIcon>, color: 'var(--accent-success)' },
               { label: 'This Month', value: `${currencySymbol}${thisMonthSpend.toFixed(2)}`, icon: <AnimatedIcon animationType="hover-pulse"><BarChart3 size={20} color="currentColor" /></AnimatedIcon>, color: 'var(--accent-warning)' },
             ].map((stat, i) => (
               <div key={i} className="card animate-fade-in" style={{
@@ -342,8 +287,6 @@ export default async function DashboardPage() {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px', marginBottom: '32px' }}>
                 {memberships?.map((m: any, i: number) => {
                   const total = groupTotalSpend[m.groups.id] || 0;
-                  const mySpend = groupMySpend[m.groups.id] || 0;
-                  const balance = groupBalances[m.groups.id] || 0;
                   const currencySymbol = m.groups.currency === 'INR' ? '₹' : m.groups.currency === 'USD' ? '$' : m.groups.currency === 'EUR' ? '€' : '¤';
                   return (
                   <a key={m.groups.id} href={`/dashboard/group/${m.groups.id}`} className="card animate-fade-in" style={{
@@ -403,28 +346,7 @@ export default async function DashboardPage() {
                           {currencySymbol}{total.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                         </p>
                       </div>
-                      <div style={{ textAlign: 'right' }}>
-                        {balance === 0 ? (
-                          <>
-                            <p style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '4px' }}>Settled</p>
-                            <p style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-muted)' }}>All good</p>
-                          </>
-                        ) : balance > 0 ? (
-                          <>
-                            <p style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '4px' }}>You are owed</p>
-                            <p style={{ fontSize: '15px', fontWeight: 800, color: 'var(--accent-success)' }}>
-                              +{currencySymbol}{balance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                            </p>
-                          </>
-                        ) : (
-                          <>
-                            <p style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '4px' }}>You owe</p>
-                            <p style={{ fontSize: '15px', fontWeight: 800, color: 'var(--accent-danger)' }}>
-                              -{currencySymbol}{Math.abs(balance).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                            </p>
-                          </>
-                        )}
-                      </div>
+
                     </div>
                   </a>
                 )})}
@@ -504,7 +426,7 @@ export default async function DashboardPage() {
                       <p style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {largestExpense.description}
                       </p>
-                      <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Your share: <span style={{ fontWeight: 600, color: 'var(--accent-primary-light)' }}>{currencySymbol}{largestExpenseAmount.toFixed(2)}</span></p>
+                      <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Group expense: <span style={{ fontWeight: 600, color: 'var(--accent-primary-light)' }}>{currencySymbol}{largestExpenseAmount.toFixed(2)}</span></p>
                     </div>
                   </div>
                 </div>

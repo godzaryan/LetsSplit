@@ -45,11 +45,6 @@ export default function ExpenseCard({
     payerDisplay = `${getMemberName(payers[0].member_id)} + ${payers.length - 1} others`;
   }
 
-  // What does the current user owe or is owed?
-  const myPaid = payers.find((p: any) => p.member_id === currentMemberId);
-  const mySplit = splits.find((s: any) => s.member_id === currentMemberId);
-  const myNet = (myPaid ? Number(myPaid.amount_paid) : 0) - (mySplit ? Number(mySplit.amount_owed) : 0);
-
   const splitTypeLabels: Record<string, string> = {
     equal: 'Equal',
     exact: 'Exact',
@@ -94,11 +89,6 @@ export default function ExpenseCard({
           </div>
           <div style={{ textAlign: 'right', flexShrink: 0 }}>
             <div style={{ fontWeight: 800, fontSize: '14px', color: 'var(--text-primary)' }}>{currencySymbol}{Number(expense.total_amount).toFixed(2)}</div>
-            {myNet !== 0 && (
-              <div style={{ fontSize: '11px', fontWeight: 600, color: myNet > 0 ? 'var(--accent-success)' : 'var(--accent-danger)' }}>
-                {myNet > 0 ? `+${currencySymbol}${myNet.toFixed(2)}` : `-${currencySymbol}${Math.abs(myNet).toFixed(2)}`}
-              </div>
-            )}
           </div>
         </div>
       ) : (
@@ -175,16 +165,6 @@ export default function ExpenseCard({
           <p style={{ fontWeight: 800, fontSize: '18px', color: 'var(--text-primary)' }}>
             {currencySymbol}{Number(expense.total_amount).toFixed(2)}
           </p>
-          {myNet !== 0 && (
-            <p style={{
-              fontSize: '13px',
-              fontWeight: 600,
-              marginTop: '4px',
-              color: myNet > 0 ? 'var(--accent-success)' : 'var(--accent-danger)',
-            }}>
-              {myNet > 0 ? `you lent ${currencySymbol}${myNet.toFixed(2)}` : `you owe ${currencySymbol}${Math.abs(myNet).toFixed(2)}`}
-            </p>
-          )}
         </div>
         </div>
       )}
@@ -231,7 +211,7 @@ export default function ExpenseCard({
                   fontWeight: s.member_id === currentMemberId ? 600 : 400,
                 }}>
                   {getMemberName(s.member_id)}
-                  {s.member_id === currentMemberId && ' (you)'}
+
                 </span>
                 <span style={{ fontWeight: 500 }}>
                   {currencySymbol}{Number(s.amount_owed).toFixed(2)}

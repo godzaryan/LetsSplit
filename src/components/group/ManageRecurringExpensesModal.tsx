@@ -41,7 +41,7 @@ export default function ManageRecurringExpensesModal({
   
   // Split State (Simplified: Just who is involved and how they split)
   const [splitType, setSplitType] = useState<SplitType>('equal');
-  const [selectedMembers, setSelectedMembers] = useState<Set<string>>(new Set(members.map((m: any) => m.id)));
+  const [selectedMembers, setSelectedMembers] = useState<Set<string>>(new Set(members.filter(m => m.roster_state !== 'archived').map((m: any) => m.id)));
   const [exactAmounts, setExactAmounts] = useState<Record<string, string>>({});
   const [percentages, setPercentages] = useState<Record<string, string>>({});
   const [shareValues, setShareValues] = useState<Record<string, string>>({});
@@ -58,7 +58,7 @@ export default function ManageRecurringExpensesModal({
   const getMemberName = (memberId: string) => {
     const member = members.find((m: any) => m.id === memberId);
     if (!member) return 'Unknown';
-    if (member.is_ghost) return member.ghost_name;
+    if (member.roster_name) return member.roster_name;
     return member.users?.display_name || 'Unknown';
   };
 
@@ -70,7 +70,7 @@ export default function ManageRecurringExpensesModal({
     setStartDate(new Date().toISOString().split('T')[0]);
     setEndDate('');
     setSplitType('equal');
-    setSelectedMembers(new Set(members.map((m: any) => m.id)));
+    setSelectedMembers(new Set(members.filter(m => m.roster_state !== 'archived').map((m: any) => m.id)));
     setExactAmounts({});
     setPercentages({});
     setShareValues({});
@@ -342,7 +342,7 @@ export default function ManageRecurringExpensesModal({
             <div>
               <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '8px' }}>Who contributes to this bill?</label>
               <div style={{ background: 'var(--bg-secondary)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-subtle)', maxHeight: '200px', overflowY: 'auto' }}>
-                {members.map(m => {
+                {members.filter(m => m.roster_state !== 'archived' || selectedMembers.has(m.id)).map(m => {
                   const isSel = selectedMembers.has(m.id);
                   return (
                     <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px', opacity: isSel ? 1 : 0.5 }}>

@@ -82,7 +82,7 @@ export function exportToCSV(
 
   members.forEach((m: any) => {
     const bal = balances[m.id] || 0;
-    const name = m.is_ghost ? m.ghost_name : (m.users?.display_name || 'Unknown');
+    const name = getMemberName(m.id);
     rows.push([
       name,
       `${bal >= 0 ? '+' : ''}${currencySymbol}${Math.abs(bal).toFixed(2)}`,

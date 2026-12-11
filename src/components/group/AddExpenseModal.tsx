@@ -77,7 +77,7 @@ export default function AddExpenseModal({
       recurringTemplate.recurring_expense_payers.forEach((payer: any) => p[payer.member_id] = String(payer.amount_paid));
       return p;
     }
-    return { [currentMemberId]: recurringTemplate?.amount ? String(recurringTemplate.amount) : '' };
+    return { '': recurringTemplate?.amount ? String(recurringTemplate.amount) : '' };
   });
 
   // Split state
@@ -207,7 +207,7 @@ export default function AddExpenseModal({
   const getMemberName = (memberId: string) => {
     const member = members.find((m: any) => m.id === memberId);
     if (!member) return 'Unknown';
-    if (member.is_ghost) return member.ghost_name;
+    if (member.roster_name) return member.roster_name;
     return member.users?.display_name || 'Unknown';
   };
 
@@ -215,6 +215,10 @@ export default function AddExpenseModal({
     e.preventDefault();
     if (!description.trim() || total <= 0) return;
 
+    if (Object.keys(payers).includes('') || selectedMembers.size === 0) {
+      setError('Select a payer and at least one split member.');
+      return;
+    }
     if (groupLabels && groupLabels.length > 0 && selectedLabels.length === 0) {
       setError('Please select at least one label for this expense');
       return;
@@ -555,6 +559,7 @@ export default function AddExpenseModal({
                   }}
                   style={{ flex: 2 }}
                 >
+                  <option disabled value="">Choose payer</option>
                   {members.map((m: any) => (
                     <option key={m.id} value={m.id} disabled={m.id !== memberId && m.id in payers}>
                       {getMemberName(m.id)}
@@ -687,7 +692,7 @@ export default function AddExpenseModal({
                     />
                     <span style={{ flex: 1, fontSize: '13px', fontWeight: 500 }}>
                       {name}
-                      {m.id === currentMemberId && <span style={{ color: 'var(--text-muted)' }}> (you)</span>}
+
                     </span>
 
                     {isSelected && splitType === 'exact' && (

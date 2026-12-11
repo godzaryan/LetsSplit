@@ -47,7 +47,7 @@ export default function MonthlyFixedExpenses({
   const getMemberName = (memberId: string) => {
     const member = members.find((m: any) => m.id === memberId);
     if (!member) return 'Unknown';
-    if (member.is_ghost) return member.ghost_name;
+    if (member.roster_name) return member.roster_name;
     return member.users?.display_name || member.users?.email || 'Unknown';
   };
 
@@ -287,7 +287,7 @@ export default function MonthlyFixedExpenses({
                               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                 <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: isFullySettled ? 'var(--accent-success)' : 'var(--accent-warning)' }}></div>
                                 <span style={{ fontSize: '13px', color: 'var(--text-primary)' }}>
-                                  {getMemberName(payer.member_id)} {payer.member_id === currentMemberId && '(You)'}
+                                  {getMemberName(payer.member_id)}
                                 </span>
                               </div>
                               <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>

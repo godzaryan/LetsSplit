@@ -32,10 +32,10 @@ export default function SettleUpModal({
   useLockBodyScroll();
   const getMemberUpiId = (id: string) => {
     const member = members.find(m => m.id === id);
-    return member?.users?.upi_id || '';
+    return member?.payment_upi || '';
   };
   const [mode, setMode] = useState<'suggested' | 'custom'>('suggested');
-  const [fromMember, setFromMember] = useState(currentMemberId);
+  const [fromMember, setFromMember] = useState('');
   const [toMember, setToMember] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -198,7 +198,7 @@ export default function SettleUpModal({
                         </p>
                       </div>
                       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
-                        {isAndroid && debt.from === currentMemberId && getMemberUpiId(debt.to) && (
+                        {isAndroid && getMemberUpiId(debt.to) && (
                           <a
                             href={generateUPILink(
                               getMemberName(debt.to),
@@ -271,6 +271,7 @@ export default function SettleUpModal({
                 value={fromMember}
                 onChange={(e) => setFromMember(e.target.value)}
               >
+                <option value="" disabled>Choose member</option>
                 {members.map((m: any) => (
                   <option key={m.id} value={m.id}>{getMemberName(m.id)}</option>
                 ))}

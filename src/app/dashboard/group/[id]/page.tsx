@@ -22,13 +22,7 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
   const { data: members, error: membersError } = await supabase
     .from('group_members')
     .select(`
-      id,
-      user_id,
-      is_ghost,
-      ghost_name,
-      role,
-      status,
-      joined_at,
+      *,
       users!group_members_user_id_fkey (
         id,
         display_name,
@@ -116,7 +110,11 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
   return (
     <GroupView
       group={group}
-      members={members || []}
+      members={(members || []).map(m => ({
+        ...m,
+        roster_name: m.ghost_name || m.users?.display_name || m.users?.email?.split('@')[0] || 'Guest',
+        payment_upi: m.roster_upi ?? m.users?.upi_id ?? '',
+      }))}
       expenses={expenses || []}
       recurringExpenses={recurringExpenses || []}
       settlements={settlements || []}

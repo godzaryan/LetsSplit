@@ -128,14 +128,14 @@ export default function BalanceSummary({
                       overflowWrap: 'break-word',
                       lineHeight: '1.4',
                     }}>
-                      {getMemberName(debt.from)}{debt.from === currentMemberId && ' (you)'}
+                      {getMemberName(debt.from)}
                     </span>
                     <span style={{
                       fontSize: '13px',
                       color: 'var(--text-muted)',
                       marginTop: '2px',
                     }}>
-                      owes <span style={{ color: 'var(--text-secondary)', fontWeight: 600, overflowWrap: 'break-word' }}>{getMemberName(debt.to)}{debt.to === currentMemberId && ' (you)'}</span>
+                      owes <span style={{ color: 'var(--text-secondary)', fontWeight: 600, overflowWrap: 'break-word' }}>{getMemberName(debt.to)}</span>
                     </span>
                   </div>
                 </div>
@@ -177,8 +177,8 @@ export default function BalanceSummary({
                   color: member.id === currentMemberId ? 'var(--text-primary)' : 'var(--text-secondary)',
                   overflowWrap: 'break-word',
                 }}>
-                  {member.is_ghost ? member.ghost_name : member.users?.display_name || 'Unknown'}
-                  {member.id === currentMemberId && ' (you)'}
+                  {getMemberName(member.id)}
+                  {member.roster_state === 'archived' && ' (archived)'}
                 </div>
                 <div style={{ flex: 1, height: '24px', position: 'relative', display: 'flex', alignItems: 'center' }}>
                   {/* Center line */}
