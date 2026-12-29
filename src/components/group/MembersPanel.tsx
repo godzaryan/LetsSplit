@@ -1,7 +1,8 @@
 'use client';
 
+import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
-import { useRouter } from 'next/navigation';
+import { useProgressRouter } from '@/components/ui/GlobalLoader';
 import { useState } from 'react';
 import { Face } from '../ui/Faces';
 import ConfirmDialog from '../ui/ConfirmDialog';
@@ -27,10 +28,11 @@ export default function MembersPanel({
   const [editing, setEditing] = useState<string | null>(initialEditor || null);
   const [name, setName] = useState(initial?.roster_name ?? '');
   const [upi, setUpi] = useState(initial?.payment_upi ?? '');
-  const [loading, setLoading] = useState(false);
+  const [action, setAction] = useState('');
+  const loading = !!action;
   const [memberToRemove, setMemberToRemove] = useState<string | null>(null);
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
-  const router = useRouter();
+  const router = useProgressRouter();
   const supabase = createClient();
   const canManage = currentRole === 'owner' || currentRole === 'admin';
 
@@ -43,7 +45,7 @@ export default function MembersPanel({
 
   async function save(memberId: string | null, archive: boolean) {
     if (loading) return;
-    setLoading(true);
+    setAction(archive ? 'archive' : 'save');
     try {
       const { error } = await supabase.rpc('save_roster_member', {
         p_group: group.id, p_member: memberId, p_name: name, p_upi: upi, p_archive: archive,
@@ -55,11 +57,13 @@ export default function MembersPanel({
       setErrorAlert(err && typeof err === 'object' && 'message' in err ? String(err.message) : 'Could not save member');
     } finally {
       setMemberToRemove(null);
-      setLoading(false);
+      setAction('');
     }
   }
 
   const handleApproveMember = async (memberId: string) => {
+    if (loading) return;
+    setAction('Approve' + memberId);
     try {
       const { error } = await supabase
         .from('group_members')
@@ -71,10 +75,14 @@ export default function MembersPanel({
     } catch (err: any) {
       console.error('Failed to approve member:', err);
       setErrorAlert(err.message || 'Failed to approve member');
+    } finally {
+      setAction('');
     }
   };
 
   const handleRejectMember = async (memberId: string) => {
+    if (loading) return;
+    setAction('Reject' + memberId);
     try {
       const { error } = await supabase
         .from('group_members')
@@ -86,6 +94,8 @@ export default function MembersPanel({
     } catch (err: any) {
       console.error('Failed to reject member:', err);
       setErrorAlert(err.message || 'Failed to reject member');
+    } finally {
+      setAction('');
     }
   };
 
@@ -99,7 +109,7 @@ export default function MembersPanel({
         <h3 style={{ fontWeight: 800, fontSize: '15px', color: 'var(--text-primary)' }}>
           Members ({approvedMembers.length})
         </h3>
-        <button className="btn-secondary" onClick={() => openEditor()}>+ Add member</button>
+        <button className="btn-secondary" disabled={loading} onClick={() => openEditor()}>+ Add member</button>
       </div>
       {editing && (
         <form className="card stack" style={{marginBottom:16}} onSubmit={e => {
@@ -108,10 +118,10 @@ export default function MembersPanel({
         }}>
           <h3>{editing === 'new' ? 'New member' : 'Edit member'}</h3>
           <p>Choose a portrait by opening their card in People.</p>
-          <label>Member name<input className="input-field" value={name} onChange={e => setName(e.target.value)} maxLength={100} required autoFocus /></label>
-          <label>Group UPI ID (optional)<input className="input-field" value={upi} onChange={e => setUpi(e.target.value)} maxLength={254} /></label>
-          <button className="btn-primary" disabled={loading || !name.trim()}>Save member</button>
-          <button type="button" className="btn-secondary" onClick={() => setEditing(null)}>Cancel</button>
+          <label>Member name<input className="input-field" disabled={loading} value={name} onChange={e => setName(e.target.value)} maxLength={100} required autoFocus /></label>
+          <label>Group UPI ID (optional)<input className="input-field" disabled={loading} value={upi} onChange={e => setUpi(e.target.value)} maxLength={254} /></label>
+          <button className="btn-primary" disabled={loading || !name.trim()}>{action === 'save' ? <Busy>Saving member…</Busy> : 'Save member'}</button>
+          <button type="button" className="btn-secondary" disabled={loading} onClick={() => setEditing(null)}>Cancel</button>
         </form>
       )}
 
@@ -155,11 +165,11 @@ export default function MembersPanel({
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '8px' }}>
-                    <button onClick={() => handleApproveMember(member.id)} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px', minHeight: 'auto' }}>
-                      Approve
+                    <button disabled={loading} onClick={() => handleApproveMember(member.id)} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px', minHeight: 'auto' }}>
+                      {action === 'Approve' + member.id ? <Busy>Approving…</Busy> : 'Approve'}
                     </button>
-                    <button onClick={() => handleRejectMember(member.id)} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px', minHeight: 'auto', background: 'rgba(255, 26, 26, 0.1)', color: 'var(--accent-danger)' }}>
-                      Reject
+                    <button disabled={loading} onClick={() => handleRejectMember(member.id)} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px', minHeight: 'auto', background: 'rgba(255, 26, 26, 0.1)', color: 'var(--accent-danger)' }}>
+                      {action === 'Reject' + member.id ? <Busy>Rejecting…</Busy> : 'Reject'}
                     </button>
                   </div>
                 </div>
@@ -190,6 +200,7 @@ export default function MembersPanel({
         title="Remove Member"
         message="Remove this person from new expenses? Their balances and past entries will stay available."
         confirmText="Remove"
+        pending={action === 'archive' ? 'Removing…' : undefined}
         type="danger"
         onConfirm={() => save(memberToRemove, true)}
         onCancel={() => setMemberToRemove(null)}

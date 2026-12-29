@@ -1,93 +1,29 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { createContext, startTransition, useContext, useSyncExternalStore, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { hasActivity, subscribe } from '@/lib/activity';
 
-export default function GlobalLoader() {
-  const [activeRequests, setActiveRequests] = useState(0);
+const Transition = createContext(startTransition);
+const idle = () => false;
 
-  useEffect(() => {
-    // Only intercept if we have a Supabase URL
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    if (!supabaseUrl) return;
+export function useProgressRouter() {
+  const router = useRouter();
+  const transition = useContext(Transition);
+  return {
+    push: (destination: string) => transition(() => router.push(destination)),
+    refresh: () => transition(() => router.refresh()),
+  };
+}
 
-    const originalFetch = window.fetch;
-
-    window.fetch = async function (...args) {
-      const url = typeof args[0] === 'string' ? args[0] : args[0] instanceof Request ? args[0].url : '';
-      
-      // Check if this request is headed to our Supabase instance
-      const isSupabaseRequest = url.startsWith(supabaseUrl);
-
-      if (isSupabaseRequest) {
-        setActiveRequests((prev) => prev + 1);
-      }
-
-      try {
-        const response = await originalFetch.apply(this, args);
-        return response;
-      } finally {
-        if (isSupabaseRequest) {
-          setActiveRequests((prev) => Math.max(0, prev - 1));
-        }
-      }
-    };
-
-    return () => {
-      // Restore original fetch on unmount
-      window.fetch = originalFetch;
-    };
-  }, []);
-
-  if (activeRequests === 0) return null;
-
-  return (
-    <div 
-      className="animate-fade-in"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0, 0, 0, 0.5)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 99999, // Needs to be above everything, including modals
-        backdropFilter: 'blur(6px)',
-      }}
-    >
-      <div style={{
-        background: 'var(--bg-secondary)',
-        padding: '24px 32px',
-        borderRadius: '20px',
-        border: '1px solid var(--border-subtle)',
-        boxShadow: 'var(--shadow-lg)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: '16px'
-      }}>
-        <div style={{
-          width: '40px',
-          height: '40px',
-          border: '4px solid rgba(108, 92, 231, 0.2)',
-          borderTopColor: 'var(--accent-primary)',
-          borderRadius: '50%',
-          animation: 'spin 1s linear infinite'
-        }} />
-        <p style={{
-          color: 'var(--text-primary)',
-          fontSize: '15px',
-          fontWeight: 600,
-          letterSpacing: '0.5px'
-        }}>
-          Syncing with database...
-        </p>
-      </div>
-      <style dangerouslySetInnerHTML={{__html: `
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-      `}} />
-    </div>
-  );
+export default function GlobalLoader({ children }: { children: React.ReactNode }) {
+  // Keep the transition alive when the dialog that started it closes.
+  const [pending, transition] = useTransition();
+  const fetching = useSyncExternalStore(subscribe, hasActivity, idle);
+  return <Transition.Provider value={transition}>
+    {pending || fetching ? <div className="progress-rail" role="status" aria-label="Loading">
+      <span className="sr-only">Loading…</span>
+    </div> : null}
+    {children}
+  </Transition.Provider>;
 }

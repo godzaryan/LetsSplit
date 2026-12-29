@@ -1,5 +1,7 @@
 'use client';
 
+import { TriangleAlert } from 'lucide-react';
+
 export default function DashboardError({
   error,
   reset,
@@ -29,7 +31,7 @@ export default function DashboardError({
           margin: '0 auto 20px',
           animation: 'pulse-glow 2s infinite',
         }}>
-          ⚠️
+          <TriangleAlert size={32} color="#b7371c" aria-hidden="true" />
         </div>
         <h2 style={{ fontWeight: 700, fontSize: '20px', marginBottom: '8px' }}>
           Oops, something broke

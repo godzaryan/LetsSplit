@@ -1,4 +1,6 @@
-import React from 'react';
+import { publicPage } from '@/lib/seo';
+
+export const metadata = publicPage('/privacy', 'Privacy Policy', 'Learn what data LetsSplit collects, how it is used for shared expenses and how to contact us about privacy.');
 
 export default function PrivacyPolicyPage() {
   return (

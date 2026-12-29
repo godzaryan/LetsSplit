@@ -1,7 +1,8 @@
 'use client';
 
+import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
-import { useRouter } from 'next/navigation';
+import { useProgressRouter } from '@/components/ui/GlobalLoader';
 import { useState } from 'react';
 import Sheet from '../ui/Sheet';
 
@@ -10,11 +11,12 @@ export default function JoinGroupModal({ onClose }: { onClose: () => void }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
-  const router = useRouter();
+  const router = useProgressRouter();
   const supabase = createClient();
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     if (!inviteCode.trim()) return;
 
     setLoading(true);
@@ -47,7 +49,7 @@ export default function JoinGroupModal({ onClose }: { onClose: () => void }) {
       <label>Invite code<input className="input-field" value={inviteCode} onChange={e => setInviteCode(e.target.value)}
         required autoCapitalize="none" spellCheck={false} autoComplete="off" placeholder="Ab3xK9mQ" /></label>
       {error && <p className="danger" role="alert">{error}</p>}
-      <button className="btn-primary" disabled={loading || !inviteCode.trim()}>{loading ? 'Sending…' : 'Request to join'}</button>
+      <button className="btn-primary" disabled={loading || !inviteCode.trim()}>{loading ? <Busy>Sending request…</Busy> : 'Request to join'}</button>
     </form>}
   </Sheet>;
 }

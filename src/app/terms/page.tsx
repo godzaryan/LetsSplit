@@ -1,4 +1,6 @@
-import React from 'react';
+import { publicPage } from '@/lib/seo';
+
+export const metadata = publicPage('/terms', 'Terms and Conditions', 'Read the terms for using LetsSplit to record shared bills, manage groups and track repayments.');
 
 export default function TermsAndConditionsPage() {
   return (

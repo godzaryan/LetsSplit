@@ -1,5 +1,7 @@
 'use client';
 
+import { TriangleAlert } from 'lucide-react';
+
 import { Component, type ReactNode } from 'react';
 
 interface ErrorBoundaryProps {
@@ -54,7 +56,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
               fontSize: '28px',
               margin: '0 auto 16px',
             }}>
-              ⚠️
+              <TriangleAlert size={32} color="#b7371c" aria-hidden="true" />
             </div>
             <h3 style={{ fontWeight: 700, fontSize: '18px', marginBottom: '8px' }}>
               Something went wrong

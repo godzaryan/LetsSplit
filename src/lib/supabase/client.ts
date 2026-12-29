@@ -1,3 +1,4 @@
+import { trackedFetch } from '../activity';
 import { createBrowserClient } from '@supabase/ssr';
 
 export function createClient() {
@@ -11,6 +12,7 @@ export function createClient() {
     supabaseUrl,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      global: { fetch: trackedFetch },
       cookieOptions: {
         name: 'sb-letssplit-auth-token',
       },

@@ -1,7 +1,8 @@
 'use client';
 
+import { Busy, WorkspaceLoader } from '@/components/ui/Brand';
 import { Face } from '@/components/ui/Faces';
-import Link from 'next/link';
+import Link from '@/components/ui/ProgressLink';
 import { useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { sessionSeen, withIdentityLock } from '@/lib/supabase/guest';
@@ -28,7 +29,8 @@ export default function Recovery() {
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'email' | 'email_change' | null>(null);
   const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState('');
+  const busy = !!operation;
   const widget = useRef<HTMLDivElement>(null);
   const working = useRef(false);
   useEffect(() => {
@@ -47,7 +49,7 @@ export default function Recovery() {
     if (action === 'forget' && !window.confirm('Remove this session from this browser? An unlinked guest cannot be recovered after this.')) return;
     if (action === 'recover' && identity && !window.confirm('Verifying another workspace will replace this device session. Link a recovery email first to keep access to this guest. Balances and memberships stay separate.')) return;
     working.current = true;
-    setBusy(true);
+    setOperation(action);
     setMessage('');
     try {
       await withIdentityLock(async () => {
@@ -91,9 +93,11 @@ export default function Recovery() {
       setMessage(e instanceof Error ? e.message : 'Request failed. Please try again.');
     } finally {
       working.current = false;
-      setBusy(false);
+      setOperation('');
     }
   }
+
+  if (!ready && !message) return <WorkspaceLoader label="Checking this device…" />;
 
   return <main className="card auth-card" style={{ margin: '10vh auto', maxWidth: 480, padding: 28 }}>
     <div className="welcome-faces">{[0,1,2,3].map(i => <Face key={i} index={i} large />)}</div>
@@ -101,15 +105,15 @@ export default function Recovery() {
     {ready && <p>{identity?.guest ? 'Save access to this guest by verifying an email address.' : identity ? 'Your workspace is saved on this device. Recover it elsewhere with your verified email.' : 'Use the email from your previous LetsSplit workspace, including Google accounts.'}</p>}
     {identity?.email && <p>{identity.email}</p>}
     {ready && (!identity || identity.guest) && <form onSubmit={e => { e.preventDefault(); void act(step ? 'verify' : identity?.guest ? 'enroll' : 'recover'); }} style={{ display: 'grid', gap: 12 }}>
-      <label>Email <input type="email" required autoComplete="email" readOnly={!!step} value={email} onChange={e => setEmail(e.target.value)} /></label>
-      {step && <label>One-time code <input required inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} /></label>}
-      <button className="btn-primary" disabled={busy}>{step ? 'Verify code' : identity?.guest ? 'Link recovery email' : 'Send recovery code'}</button>
-      {!step && identity?.guest && <button type="button" className="btn-secondary" disabled={busy || !email.trim()} onClick={() => act('recover')}>Recover another workspace</button>}
+      <label>Email <input type="email" required autoComplete="email" readOnly={!!step || busy} value={email} onChange={e => setEmail(e.target.value)} /></label>
+      {step && <label>One-time code <input required inputMode="numeric" autoComplete="one-time-code" value={code} readOnly={busy} onChange={e => setCode(e.target.value)} /></label>}
+      <button className="btn-primary" disabled={busy}>{operation === 'verify' ? <Busy>Verifying code…</Busy> : operation === 'enroll' || (operation === 'recover' && !identity) ? <Busy>Sending code…</Busy> : step ? 'Verify code' : identity?.guest ? 'Link recovery email' : 'Send recovery code'}</button>
+      {!step && identity?.guest && <button type="button" className="btn-secondary" disabled={busy || !email.trim()} onClick={() => act('recover')}>{operation === 'recover' ? <Busy>Sending code…</Busy> : 'Recover another workspace'}</button>}
       {step && <button type="button" disabled={busy} onClick={() => { setStep(null); setCode(''); setMessage(''); }}>Use another email or request a new code</button>}
     </form>}
     <div ref={widget} />
     <p role="status">{message}</p>
     <p><Link href="/dashboard">Continue to LetsSplit</Link></p>
-    {identity && <button className="btn-secondary" disabled={busy} onClick={() => act('forget')}>Sign out on this device</button>}
+    {identity && <button className="btn-secondary" disabled={busy} onClick={() => act('forget')}>{operation === 'forget' ? <Busy>Signing out…</Busy> : 'Sign out on this device'}</button>}
   </main>;
 }

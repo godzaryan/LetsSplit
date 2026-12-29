@@ -1,27 +1,31 @@
 'use client';
 
+import dynamic from 'next/dynamic';
+import { Busy, DialogLoader } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
-
 import { useState, useMemo, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import AddExpenseModal from './AddExpenseModal';
+import { useProgressRouter } from '@/components/ui/GlobalLoader';
 import ConfirmDialog from '../ui/ConfirmDialog';
-import SettleUpModal from './SettleUpModal';
-import MembersPanel from './MembersPanel';
 import ExpenseCard from './ExpenseCard';
 import BalanceSummary from './BalanceSummary';
-import AuditLogViewer from './AuditLogViewer';
 import MonthlyFixedExpenses from './MonthlyFixedExpenses';
-import ManageRecurringExpensesModal from './ManageRecurringExpensesModal';
 import { Brand, useWorkspace } from '../dashboard/DashboardShell';
 import { Face, FacePicker, portraitCount, rememberPortrait, readPortrait } from '../ui/Faces';
 import Sheet from '../ui/Sheet';
-import Link from 'next/link';
+import Link from '@/components/ui/ProgressLink';
 import { useSearchParams } from 'next/navigation';
 import { money, symbolFor, isTrackingTemplate } from '@/lib/display';
-import { CalendarDays, ContactRound, Receipt, Plus, ArrowUpRight, ArrowRight, ChevronRight, ChevronDown,
-  Users, Settings, History, Download, Home, Search, Rows2, Rows3, LogIn, UserRound, Scale, UserPlus, ChevronLeft } from 'lucide-react';
+import { PeopleIcon, ReceiptIcon, CalendarIcon, HouseIcon } from '../ui/Icons';
+import { Plus, ArrowUpRight, ArrowRight, ChevronRight, ChevronDown,
+  Settings, History, Download, Search, Rows2, Rows3, LogIn, UserRound, Scale, UserPlus, ChevronLeft } from 'lucide-react';
 import { exportToCSV } from '@/lib/export';
+
+const AddExpenseModal = dynamic(() => import('./AddExpenseModal'), { loading: DialogLoader });
+const ManageRecurringExpensesModal = dynamic(() => import('./ManageRecurringExpensesModal'), { loading: DialogLoader });
+const SettleUpModal = dynamic(() => import('./SettleUpModal'), { loading: DialogLoader });
+const AuditLogViewer = dynamic(() => import('./AuditLogViewer'), { loading: () => <Busy>Loading activity…</Busy> });
+const MembersPanel = dynamic(() => import('./MembersPanel'), { loading: () => <Busy>Loading members…</Busy> });
+
 interface GroupViewProps {
   group: any;
   members: any[];
@@ -93,7 +97,7 @@ export default function GroupView({
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* Storage is optional. */ }
   }, [labelFilter, memberFilter, timeFilter, sortBy, viewMode, PREFS_KEY]);
 
-  const router = useRouter();
+  const router = useProgressRouter();
   const supabase = createClient();
 
   const handleDeleteExpense = (expenseId: string) => {
@@ -101,7 +105,7 @@ export default function GroupView({
   };
 
   const executeDeleteExpense = async () => {
-    if (!expenseToDelete) return;
+    if (!expenseToDelete || isDeleting) return;
     setIsDeleting(true);
     try {
       const { error } = await supabase.from('expenses').delete().eq('id', expenseToDelete);
@@ -225,9 +229,9 @@ export default function GroupView({
   // Stats
   const totalExpenses = expenses.reduce((sum: number, e: any) => sum + Number(e.total_amount), 0);
   const tabs = [
-    {key: 'people', label: 'People', Icon: ContactRound},
-    {key: 'expenses', label: 'Expenses', Icon: Receipt},
-    {key: 'bills', label: 'Bills', Icon: CalendarDays},
+    {key: 'people', label: 'People', Icon: PeopleIcon},
+    {key: 'expenses', label: 'Expenses', Icon: ReceiptIcon},
+    {key: 'bills', label: 'Bills', Icon: CalendarIcon},
   ];
   let processedExpenses = [...expenses];
   
@@ -379,7 +383,7 @@ export default function GroupView({
         <Brand />
         <nav className="tabs" aria-label="Group">
           {tabs.map(({label, key, Icon}) => <button key={key} aria-pressed={activeTab === key} onClick={() => changeTab(key)}>
-            <Icon size={17} />{label}
+            <Icon size={19} />{label}
           </button>)}
         </nav>
         <button className="btn-primary add" onClick={openNewExpense}><Plus size={18} />{approvedMembers.length ? 'Add expense' : 'Add person'}</button>
@@ -444,7 +448,7 @@ export default function GroupView({
           </section>
           <div className="actions group-tools">
             <button onClick={() => { setEditor('new'); changeTab('members'); }}><UserPlus size={17} />Add person</button>
-            <button onClick={() => { setEditor(''); changeTab('members'); }}><Users size={17} />Manage people</button>
+            <button onClick={() => { setEditor(''); changeTab('members'); }}><PeopleIcon size={17} />Manage people</button>
             <button onClick={() => changeTab('settings')}><Settings size={17} />Settings & invite</button>
             <button onClick={() => changeTab('audit')}><History size={17} />Activity</button>
           </div>
@@ -499,13 +503,13 @@ export default function GroupView({
 
       {menu && <Sheet title="Group menu" onClose={() => setMenu(false)}>
         <div className="menu">
-          <button onClick={() => { setEditor(''); changeTab('members'); }}><Users size={18} />Manage people{pending ? ` (${pending} pending)` : ''}</button>
+          <button onClick={() => { setEditor(''); changeTab('members'); }}><PeopleIcon size={18} />Manage people{pending ? ` (${pending} pending)` : ''}</button>
           <button onClick={() => changeTab('settings')}><Settings size={18} />Settings & invite code</button>
           <button onClick={() => changeTab('balances')}><Scale size={18} />All balances</button>
           <button onClick={() => changeTab('audit')}><History size={18} />Activity</button>
           <button onClick={() => { setMenu(false); handleExport(); }}><Download size={18} />Export CSV</button>
           <hr />
-          <Link href="/dashboard"><Home size={18} />My groups</Link>
+          <Link href="/dashboard"><HouseIcon size={18} />My groups</Link>
           {workspace.groups.filter(g => g.id !== group.id && g.status === 'approved').map(g =>
             <Link key={g.id} href={`/dashboard/group/${g.id}`}><ChevronRight size={18} />{g.name}</Link>)}
           <button onClick={() => { setMenu(false); workspace.create(); }}><Plus size={18} />New group</button>
@@ -605,7 +609,8 @@ export default function GroupView({
         isOpen={!!expenseToDelete}
         title="Delete Expense"
         message="Are you sure you want to delete this expense? This action cannot be undone."
-        confirmText={isDeleting ? 'Deleting...' : 'Delete'}
+        confirmText="Delete"
+        pending={isDeleting ? 'Deleting expense…' : undefined}
         type="danger"
         onConfirm={executeDeleteExpense}
         onCancel={() => setExpenseToDelete(null)}
@@ -626,13 +631,18 @@ export default function GroupView({
 
 // Group settings inline component
 function GroupSettings({ group, currentRole }: { group: any; currentRole: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState('');
   const currencySymbol = group.currency === 'INR' ? '₹' : group.currency === 'USD' ? '$' : group.currency === 'EUR' ? '€' : '¤';
 
-  const copyInviteCode = () => {
-    navigator.clipboard.writeText(group.invite_code || '');
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const copyInviteCode = async () => {
+    setCopyState('copying');
+    try {
+      await navigator.clipboard.writeText(group.invite_code);
+      setCopyState('copied');
+      setTimeout(() => setCopyState(''), 2000);
+    } catch {
+      setCopyState('blocked');
+    }
   };
 
   return (
@@ -662,12 +672,14 @@ function GroupSettings({ group, currentRole }: { group: any; currentRole: string
           </div>
           <button
             className="btn-secondary"
+            disabled={!group.invite_code || copyState === 'copying'}
             onClick={copyInviteCode}
             style={{ whiteSpace: 'nowrap', padding: '14px 20px' }}
           >
-            {copied ? '✓ Copied' : 'Copy'}
+            {copyState === 'copying' ? <Busy>Copying…</Busy> : copyState === 'copied' ? 'Copied' : 'Copy'}
           </button>
         </div>
+        {copyState === 'blocked' && <p role="status">Select the code above to copy it manually.</p>}
         {group.invite_expires_at && (
           <p style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '8px' }}>
             Expires: {new Date(group.invite_expires_at).toLocaleDateString()}
@@ -731,7 +743,7 @@ function GroupLabelsEditor({ group }: { group: any }) {
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
   const supabase = createClient();
-  const router = useRouter();
+  const router = useProgressRouter();
 
   const handleSaveLabels = async () => {
     setIsSaving(true);
@@ -742,18 +754,19 @@ function GroupLabelsEditor({ group }: { group: any }) {
       .map((l: string) => l.trim())
       .filter((l: string) => l.length > 0);
 
-    const { error } = await supabase
-      .from('groups')
-      .update({ labels: labelArray })
-      .eq('id', group.id);
-
-    setIsSaving(false);
-    if (error) {
-      setSaveMessage('Error saving labels');
-    } else {
+    try {
+      const { error } = await supabase
+        .from('groups')
+        .update({ labels: labelArray })
+        .eq('id', group.id);
+      if (error) throw error;
       setSaveMessage('Labels updated!');
       router.refresh();
       setTimeout(() => setSaveMessage(''), 3000);
+    } catch {
+      setSaveMessage('Error saving labels');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -783,7 +796,7 @@ function GroupLabelsEditor({ group }: { group: any }) {
             disabled={isSaving}
             style={{ padding: '8px 16px', fontSize: '13px' }}
           >
-            {isSaving ? 'Saving...' : 'Save Labels'}
+            {isSaving ? <Busy>Saving…</Busy> : 'Save Labels'}
           </button>
         </div>
       </div>
@@ -796,26 +809,27 @@ function ExpenseEditingSettings({ group }: { group: any }) {
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
   const supabase = createClient();
-  const router = useRouter();
+  const router = useProgressRouter();
 
   const handleToggle = async () => {
     setIsSaving(true);
     setSaveMessage('');
     const newValue = !allowAny;
     
-    const { error } = await supabase
-      .from('groups')
-      .update({ allow_any_member_to_edit_expenses: newValue })
-      .eq('id', group.id);
-
-    setIsSaving(false);
-    if (error) {
-      setSaveMessage('Error updating setting');
-    } else {
+    try {
+      const { error } = await supabase
+        .from('groups')
+        .update({ allow_any_member_to_edit_expenses: newValue })
+        .eq('id', group.id);
+      if (error) throw error;
       setAllowAny(newValue);
       setSaveMessage('Setting updated!');
       router.refresh();
       setTimeout(() => setSaveMessage(''), 3000);
+    } catch {
+      setSaveMessage('Error updating setting');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -838,7 +852,8 @@ function ExpenseEditingSettings({ group }: { group: any }) {
               {saveMessage}
             </span>
           )}
-          <button
+          {isSaving && <Busy>Saving…</Busy>}
+          <button role="switch" aria-label="Allow anyone to edit" aria-checked={allowAny}
             onClick={handleToggle}
             disabled={isSaving}
             style={{
@@ -874,7 +889,7 @@ function DeleteGroupSettings({ group }: { group: any }) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const supabase = createClient();
-  const router = useRouter();
+  const router = useProgressRouter();
 
   const handleDelete = async () => {
     setIsDeleting(true);
@@ -919,7 +934,8 @@ function DeleteGroupSettings({ group }: { group: any }) {
         isOpen={showConfirm}
         title="Delete Group"
         message={`Are you sure you want to completely delete "${group.name}"? This will delete all expenses, settlements, and member records forever. This cannot be undone!`}
-        confirmText={isDeleting ? 'Deleting...' : 'Yes, Delete Group'}
+        confirmText="Yes, Delete Group"
+        pending={isDeleting ? 'Deleting group…' : undefined}
         type="danger"
         onConfirm={handleDelete}
         onCancel={() => setShowConfirm(false)}

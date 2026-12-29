@@ -1,5 +1,7 @@
 'use client';
 
+import { Paperclip } from 'lucide-react';
+import { Busy } from '../ui/Brand';
 import { useState, useRef } from 'react';
 import { uploadReceipt } from '@/lib/receipts';
 
@@ -131,10 +133,10 @@ export default function ReceiptUpload({
           }}
         >
           <div style={{ fontSize: '28px', marginBottom: '8px' }}>
-            {uploading ? '⏳' : '📎'}
+            {!uploading && <Paperclip size={24} style={{ marginInline: "auto" }} />}
           </div>
           <p style={{ fontSize: '13px', fontWeight: 500, marginBottom: '4px' }}>
-            {uploading ? 'Uploading...' : 'Attach Receipt'}
+            {uploading ? <Busy>Uploading receipt…</Busy> : 'Attach Receipt'}
           </p>
           <p style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
             JPG, PNG, WebP, or PDF (max 5MB)

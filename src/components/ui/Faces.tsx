@@ -48,7 +48,7 @@ export function rememberPortrait(key: string, index: number) {
 
 export function Face({ index, storageKey, large = false }: { index: number; storageKey?: string; large?: boolean }) {
   const saved = useSyncExternalStore(subscribe, () => storageKey ? readPortrait(storageKey) : null, () => null);
-  return <span aria-hidden="true" className={large ? 'portrait' : 'avatar'} style={portraitStyle(saved ?? index)} />;
+  return <span aria-hidden="true" className={large ? 'portrait' : 'avatar'} style={portraitStyle(saved ?? (index % portraitCount))} />;
 }
 
 // Sheet zero has two mixed pairs. The remaining sheets alternate women and men.

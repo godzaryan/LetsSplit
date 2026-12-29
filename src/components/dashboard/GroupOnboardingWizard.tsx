@@ -1,7 +1,8 @@
 'use client';
 
+import { Busy } from '../ui/Brand';
 import { useState, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useProgressRouter } from '@/components/ui/GlobalLoader';
 import { Check, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { money, symbolFor } from '@/lib/display';
@@ -19,7 +20,7 @@ const bills = [
 type Person = { name: string; face: number };
 
 export default function GroupOnboardingWizard({ onClose }: { onClose: () => void }) {
-  const router = useRouter();
+  const router = useProgressRouter();
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState('INR');
@@ -28,6 +29,7 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState('Creating group…');
   const [incomplete, setIncomplete] = useState('');
   const [discard, setDiscard] = useState(false);
   const saving = useRef(false);
@@ -92,6 +94,7 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
       ownerSaved = true;
 
       if (roster.length) {
+        setStage('Adding people…');
         const rows = roster.map(p => ({
           group_id: created, ghost_name: p.name.trim(), is_ghost: true, status: 'approved',
           role: 'member', added_by: user.id,
@@ -106,6 +109,7 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
       peopleSaved = true;
 
       if (enabled.length) {
+        setStage('Saving bills…');
         const today = new Date();
         const month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
         const { error: billError } = await supabase.from('recurring_expenses').insert(enabled.map(b => ({
@@ -221,7 +225,7 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
           </button> : <>
             {step > 0 && <button type="button" className="btn-secondary" disabled={busy} onClick={() => move(step - 1)}><ChevronLeft size={16} />Back</button>}
             <button className="btn-primary" type="submit" disabled={busy || !name.trim() || (step === 1 && duplicate)}>
-              {busy ? 'Creating…' : step === 3 ? 'Create group' : step === 1 && !roster.length ? 'Add people later' : step === 2 ? 'Review' : 'Continue'}
+              {busy ? <Busy>{stage}</Busy> : step === 3 ? 'Create group' : step === 1 && !roster.length ? 'Add people later' : step === 2 ? 'Review' : 'Continue'}
               {step === 3 ? <Check size={18} /> : <ChevronRight size={17} />}
             </button>
           </>}

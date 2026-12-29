@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { money } from '@/lib/display';
 import { Face } from '../ui/Faces';
-import { Receipt, Paperclip, Pencil, Trash2, ChevronRight, ShoppingBasket, Zap, House, Utensils } from 'lucide-react';
+import { Paperclip, Pencil, Trash2, ChevronRight } from 'lucide-react';
+import { BasketIcon, PowerIcon, HouseIcon, DiningIcon, ReceiptIcon, TravelIcon } from '../ui/Icons';
 
 interface ExpenseCardProps {
   expense: any;
@@ -63,8 +64,9 @@ export default function ExpenseCard({
     isPayer;
 
   const category = [expense.description, ...expense.labels ?? []].join(' ').toLowerCase();
-  const Icon = /grocer|market/.test(category) ? ShoppingBasket : /rent|house/.test(category) ? House :
-    /food|dinner|lunch|restaurant/.test(category) ? Utensils : /electric|utilities|wifi/.test(category) ? Zap : Receipt;
+  const Icon = /grocer|market/.test(category) ? BasketIcon : /rent|house/.test(category) ? HouseIcon :
+    /food|dinner|lunch|restaurant/.test(category) ? DiningIcon : /electric|utilities|wifi/.test(category) ? PowerIcon :
+    /trip|travel|flight/.test(category) ? TravelIcon : ReceiptIcon;
   const date = new Date(expense.date + 'T00:00:00');
   const person = (id: string) => {
     const member = members.find(m => m.id === id);
@@ -72,7 +74,7 @@ export default function ExpenseCard({
   };
   return <article className={`entry ${expanded ? 'expanded' : ''} ${viewMode}`}>
     <button className="entry-line" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      <span className={`entry-icon ${Icon === ShoppingBasket ? 'mint' : Icon === Utensils ? 'peach' : Icon === House ? 'blue' : ''}`}><Icon size={19} /></span>
+      <span className={`entry-icon ${Icon === BasketIcon ? 'mint' : Icon === DiningIcon ? 'peach' : Icon === HouseIcon ? 'blue' : ''}`}><Icon size={19} /></span>
       <span className="entry-text">
         <strong>{expense.description}{expense.receipt_url && <Paperclip size={13} />}</strong>
         <small>{payerDisplay} paid · {date.toLocaleDateString('en-GB', {day:'numeric',month:'short',year:expanded ? 'numeric' : undefined})}</small>

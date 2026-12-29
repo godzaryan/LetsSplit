@@ -1,5 +1,6 @@
 'use client';
 
+import { Busy } from '../ui/Brand';
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import Sheet from '../ui/Sheet';
@@ -15,6 +16,7 @@ export default function UpiPromptModal({ userId, initialValue, onComplete }: { u
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError('');
 
     const trimmedId = upiId.trim();
@@ -53,7 +55,7 @@ export default function UpiPromptModal({ userId, initialValue, onComplete }: { u
           onChange={e => { setUpiId(e.target.value); setError(''); }} />
       </label>
       {error && <p className="danger" role="alert">{error}</p>}
-      <button className="btn-primary" disabled={loading || !upiId.trim()}>{loading ? 'Saving…' : 'Save UPI ID'}</button>
+      <button className="btn-primary" disabled={loading || !upiId.trim()}>{loading ? <Busy>Saving UPI ID…</Busy> : 'Save UPI ID'}</button>
     </form>
   </Sheet>;
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
 import { useState, useEffect } from 'react';
 import { generateUPILink } from '@/lib/payments';
@@ -40,7 +41,8 @@ export default function SettleUpModal({
   const [toMember, setToMember] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [recording, setRecording] = useState<number | 'custom' | null>(null);
+  const loading = recording !== null;
   const [error, setError] = useState('');
   const [settled, setSettled] = useState<Set<number>>(new Set());
   const [showQRIndex, setShowQRIndex] = useState<number | null>(null);
@@ -52,7 +54,8 @@ export default function SettleUpModal({
   }, []);
 
   const handleSettleSuggested = async (debt: { from: string; to: string; amount: number }, index: number) => {
-    setLoading(true);
+    if (loading || settled.has(index)) return;
+    setRecording(index);
     setError('');
 
     try {
@@ -72,7 +75,7 @@ export default function SettleUpModal({
     } catch (err: any) {
       setError(err.message || 'Failed to record settlement');
     } finally {
-      setLoading(false);
+      setRecording(null);
     }
   };
 
@@ -84,7 +87,8 @@ export default function SettleUpModal({
       return;
     }
 
-    setLoading(true);
+    if (loading) return;
+    setRecording('custom');
     setError('');
 
     try {
@@ -103,7 +107,7 @@ export default function SettleUpModal({
       onClose();
     } catch (err: any) {
       setError(err.message || 'Failed to record settlement');
-      setLoading(false);
+      setRecording(null);
     }
   };
 
@@ -123,7 +127,7 @@ export default function SettleUpModal({
           {(['suggested', 'custom'] as const).map((m) => (
             <button
               key={m}
-              onClick={() => setMode(m)}
+              disabled={loading} onClick={() => setMode(m)}
               style={{
                 flex: 1,
                 padding: '10px',
@@ -220,7 +224,7 @@ export default function SettleUpModal({
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          {settled.has(i) ? '✓ Done' : 'Mark Paid'}
+                          {recording === i ? <Busy>Recording…</Busy> : settled.has(i) ? '✓ Done' : 'Mark Paid'}
                         </button>
                       </div>
                     </div>
@@ -309,7 +313,7 @@ export default function SettleUpModal({
               disabled={loading || !fromMember || !toMember || !amount}
               style={{ opacity: loading || !toMember || !amount ? 0.6 : 1 }}
             >
-              {loading ? 'Recording...' : 'Record Settlement'}
+              {recording === 'custom' ? <Busy>Recording…</Busy> : 'Record Settlement'}
             </button>
           </form>
         )}

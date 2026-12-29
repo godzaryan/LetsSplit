@@ -1,7 +1,8 @@
 'use client';
 
+import { Wordmark, WorkspaceLoader } from '@/components/ui/Brand';
 import { Face } from '@/components/ui/Faces';
-import Link from 'next/link';
+import Link from '@/components/ui/ProgressLink';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { openGuestSession, sessionSeen } from '@/lib/supabase/guest';
 import { captchaToken } from '@/lib/supabase/captcha';
@@ -9,7 +10,7 @@ import { captchaToken } from '@/lib/supabase/captcha';
 export default function GuestStart() {
   const widget = useRef<HTMLDivElement>(null);
   const running = useRef(false);
-  const [message, setMessage] = useState('Opening your workspace…');
+  const [message, setMessage] = useState('');
   const [retry, setRetry] = useState(false);
   const [choice, setChoice] = useState(false);
 
@@ -40,9 +41,11 @@ export default function GuestStart() {
     return () => window.clearTimeout(timer);
   }, [open]);
   return <main className="card auth-card" style={{ margin: '12vh auto', maxWidth: 480, padding: 28 }}>
-    <div className="welcome-faces">{[0,1,2,3].map(i => <Face key={i} index={i} large />)}</div>
-    <h1>LetsSplit</h1>
-    <p role="status">{message}</p>
+    {retry || choice ? <>
+      <div className="welcome-faces">{[0,1,2,3].map(i => <Face key={i} index={i} large />)}</div>
+      <h1><Wordmark /></h1>
+      <p role="status">{message}</p>
+    </> : <WorkspaceLoader label="Opening your workspace…" />}
     <div ref={widget} />
     {retry && <button className="btn-primary" onClick={() => open()}>Retry</button>}
     {choice && <button className="btn-secondary" onClick={() => open(true)}>Start a new guest workspace</button>}

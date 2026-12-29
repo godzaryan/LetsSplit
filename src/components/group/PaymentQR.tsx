@@ -1,5 +1,9 @@
 'use client';
 
+import { Busy } from '../ui/Brand';
+import { WalletIcon } from '../ui/Icons';
+import { Check, Copy, Share2 } from 'lucide-react';
+
 import { useState } from 'react';
 import { generateQRCodeURL, generateUPILink, generatePaymentText } from '@/lib/payments';
 
@@ -22,7 +26,8 @@ export default function PaymentQR({
 }: PaymentQRProps) {
   const [upiId, setUpiId] = useState(toUpiId || '');
   const [showQR, setShowQR] = useState(!!toUpiId);
-  const [copied, setCopied] = useState(false);
+  const [action, setAction] = useState('');
+  const busy = action === 'copy' || action === 'share';
 
   const paymentNote = `LetsSplit: ${fromName} → ${toName} (${groupName})`;
   const upiLink = upiId ? generateUPILink(toName, upiId, amount, paymentNote) : '';
@@ -30,24 +35,25 @@ export default function PaymentQR({
 
   const shareText = generatePaymentText(fromName, toName, amount, currencySymbol, groupName);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(shareText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    setAction('copy');
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setAction('copied');
+      setTimeout(() => setAction(current => current === 'copied' ? '' : current), 2000);
+    } catch {
+      setAction('blocked');
+    }
   };
 
   const handleShare = async () => {
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: 'LetsSplit Settlement',
-          text: shareText,
-        });
-      } catch {
-        handleCopy();
-      }
-    } else {
-      handleCopy();
+    if (!navigator.share) return handleCopy();
+    setAction('share');
+    try {
+      await navigator.share({ title: 'LetsSplit Settlement', text: shareText });
+      setAction('');
+    } catch (err) {
+      setAction(err instanceof Error && err.name === 'AbortError' ? '' : 'blocked');
     }
   };
 
@@ -92,7 +98,7 @@ export default function PaymentQR({
               className="input-field"
               placeholder="user@upi"
               value={upiId}
-              onChange={(e) => setUpiId(e.target.value)}
+              onChange={(e) => { setShowQR(false); setUpiId(e.target.value); }}
               style={{ flex: 1, fontSize: '13px' }}
             />
             <button
@@ -121,34 +127,26 @@ export default function PaymentQR({
           borderRadius: '12px',
           marginBottom: '16px',
         }}>
-          <img
-            src={qrUrl}
-            alt="UPI QR Code"
-            width={200}
-            height={200}
-            style={{ display: 'block', margin: '0 auto' }}
-          />
-          <p style={{ fontSize: '11px', color: '#666', marginTop: '8px' }}>
-            Scan with any UPI app
-          </p>
+          <PaymentCode key={qrUrl} url={qrUrl} />
         </div>
       )}
 
+      {action === 'blocked' && <p role="status" style={{ whiteSpace: 'pre-line', userSelect: 'all' }}>Select to copy manually<br/>{shareText}</p>}
       {/* Action buttons */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         <button
           className="btn-secondary"
-          onClick={handleCopy}
+          onClick={handleCopy} disabled={busy}
           style={{ flex: 1, fontSize: '12px' }}
         >
-          {copied ? '✓ Copied!' : '📋 Copy Details'}
+          {action === 'copy' ? <Busy>Copying…</Busy> : action === 'copied' ? <><Check size={16} />Copied</> : <><Copy size={16} />Copy details</>}
         </button>
         <button
           className="btn-secondary"
-          onClick={handleShare}
+          onClick={handleShare} disabled={busy}
           style={{ flex: 1, fontSize: '12px' }}
         >
-          📤 Share
+          {action === 'share' ? <Busy>Sharing…</Busy> : <><Share2 size={16} />Share</>}
         </button>
         {upiLink && (
           <a
@@ -164,10 +162,28 @@ export default function PaymentQR({
               justifyContent: 'center',
             }}
           >
-            💳 Pay via UPI
+            <WalletIcon size={17} />Pay via UPI
           </a>
         )}
       </div>
     </div>
   );
+}
+
+function PaymentCode({ url }: { url: string }) {
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  if (state === 'failed') return <div className="stack">
+    <p role="alert">The QR code could not load.</p>
+    <button className="btn-secondary" onClick={() => setState('loading')}>Try again</button>
+  </div>;
+
+  return <>
+    <div style={{ display: 'grid', placeItems: 'center', minHeight: 200 }}>
+      {state === 'loading' && <div style={{gridArea:'1 / 1'}}><Busy>Loading QR code…</Busy></div>}
+      <img src={url} alt="UPI QR Code" width={200} height={200} referrerPolicy="no-referrer"
+        style={{ gridArea: '1 / 1', visibility: state === 'ready' ? 'visible' : 'hidden' }}
+        onLoad={() => setState('ready')} onError={() => setState('failed')} />
+    </div>
+    {state === 'ready' && <small>Scan with any UPI app</small>}
+  </>;
 }

@@ -1,8 +1,9 @@
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
-import Link from 'next/link';
-import { ArrowUpRight, CalendarDays, History } from 'lucide-react';
-import { Face, portraitCount } from '@/components/ui/Faces';
+import Link from '@/components/ui/ProgressLink';
+import { CalendarIcon } from '@/components/ui/Icons';
+import { ArrowUpRight, History } from 'lucide-react';
+import { Face } from '@/components/ui/Faces';
 import { isTrackingTemplate, money, symbolFor } from '@/lib/display';
 
 type Group = { id: string; name: string; currency: string };
@@ -57,7 +58,7 @@ export default async function DashboardPage() {
         return <Link key={group.id} className="card group-tile" href={`/dashboard/group/${group.id}`}>
           <div className="between">
             <div className="face-stack">
-              {people.slice(0, 5).map(m => <Face key={m.id} index={m.index % portraitCount} storageKey={`${user.id}.${m.id}`} />)}
+              {people.slice(0, 5).map(m => <Face key={m.id} index={m.index} storageKey={`${user.id}.${m.id}`} />)}
               {people.length > 5 && <strong>+{people.length - 5}</strong>}
               {!people.length && <small>Add your first member</small>}
             </div>
@@ -105,7 +106,7 @@ export default async function DashboardPage() {
         {upcoming.map(b => {
           const group = groups.find(g => g.id === b.group_id)!;
           return <Link className="overview-line" key={b.id} href={`/dashboard/group/${group.id}?tab=bills`}>
-            <CalendarDays size={20} /><div>{b.name}<small>{group.name}</small></div>
+            <CalendarIcon size={20} /><div>{b.name}<small>{group.name}</small></div>
             <strong>{b.remaining > 0 ? money(symbolFor(group.currency),b.remaining) : 'Variable'}</strong>
           </Link>;
         })}

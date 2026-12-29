@@ -1,3 +1,4 @@
+import { trackedFetch } from '../activity';
 import { createClient } from './client';
 import { isMissingSession } from './session-errors';
 
@@ -14,7 +15,7 @@ export async function openGuestSession(captcha: () => Promise<string | undefined
     const { auth } = createClient();
     const { data, error } = await auth.getSession();
     if (error && !isMissingSession(error)) throw error;
-    const check = await fetch('/auth/session', { cache: 'no-store' });
+    const check = await trackedFetch('/auth/session', { cache: 'no-store' });
     if (!check.ok) throw new Error('Session verification is temporarily unavailable. Please retry.');
     const verified = await check.json();
     if (verified.id) {
@@ -30,7 +31,7 @@ export async function openGuestSession(captcha: () => Promise<string | undefined
     const signed = await auth.signInAnonymously({ options: { captchaToken } });
     if (signed.error) throw signed.error;
     const id = signed.data.user?.id;
-    const response = await fetch('/auth/session', { cache: 'no-store' });
+    const response = await trackedFetch('/auth/session', { cache: 'no-store' });
     if (!id || !response.ok || (await response.json()).id !== id) {
       throw new Error('Could not confirm your saved session. Check your connection and allow site cookies, then retry.');
     }

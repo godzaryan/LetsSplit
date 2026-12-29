@@ -45,7 +45,7 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
   }
 
   // Fetch regular expenses (ignore scheduled ones from the P2P ledger)
-  const { data: expenses, error: expenseError } = await supabase
+  const expensesQuery = supabase
     .from('expenses')
     .select(`
       id,
@@ -73,14 +73,14 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
     .order('created_at', { ascending: false });
 
   // Fetch settlements
-  const { data: settlements, error: settlementError } = await supabase
+  const settlementsQuery = supabase
     .from('settlements')
     .select('*')
     .eq('group_id', groupId)
     .order('settled_at', { ascending: false });
 
   // Fetch recurring/scheduled expenses and their payments
-  const { data: recurringExpenses, error: billError } = await supabase
+  const billsQuery = supabase
     .from('recurring_expenses')
     .select(`
       id,
@@ -101,6 +101,13 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
     `)
     .eq('group_id', groupId)
     .eq('is_active', true);
+
+  // These reads are independent, but none can start until membership is approved.
+  const [
+    { data: expenses, error: expenseError },
+    { data: settlements, error: settlementError },
+    { data: recurringExpenses, error: billError },
+  ] = await Promise.all([expensesQuery, settlementsQuery, billsQuery]);
 
   // Do not render zero balances when part of the ledger failed to load.
   if (expenseError || settlementError) throw expenseError ?? settlementError;

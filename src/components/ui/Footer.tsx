@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import Link from 'next/link';
+import Link from '@/components/ui/ProgressLink';
 
 export default function Footer() {
   const pathname = usePathname();
@@ -31,6 +31,7 @@ export default function Footer() {
         justifyContent: 'center',
         fontWeight: 500
       }}>
+        <Link href="/">LetsSplit</Link>
         <Link href="/terms" style={{ color: 'inherit', textDecoration: 'none' }}>
           Terms & Conditions
         </Link>

@@ -2,6 +2,8 @@ import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import DashboardShell from '@/components/dashboard/DashboardShell';
 
+export { privatePage as metadata } from '@/lib/seo';
+
 export default async function DashboardLayout({
   children,
 }: {
@@ -14,30 +16,12 @@ export default async function DashboardLayout({
     redirect('/auth/start');
   }
 
-  // Fetch user's groups
-  const { data: memberships } = await supabase
-    .from('group_members')
-    .select(`
-      id,
-      group_id,
-      role,
-      status,
-      groups (
-        id,
-        name,
-        icon_url,
-        currency
-      )
-    `)
-    .eq('user_id', user.id)
-    .eq('is_ghost', false);
-
-  // Fetch user profile
-  const { data: profile } = await supabase
-    .from('users')
-    .select('*')
-    .eq('id', user.id)
-    .single();
+  const [{ data: memberships }, { data: profile }] = await Promise.all([
+    supabase.from('group_members')
+      .select('id,group_id,role,status,groups(id,name,icon_url,currency)')
+      .eq('user_id', user.id).eq('is_ghost', false),
+    supabase.from('users').select('*').eq('id', user.id).single(),
+  ]);
 
   const groups = memberships?.map((m: any) => ({
     id: m.group_id,

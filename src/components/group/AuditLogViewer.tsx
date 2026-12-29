@@ -1,7 +1,9 @@
 'use client';
 
+import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { ReceiptIcon } from '../ui/Icons';
 import { FileText, Users, Settings, CalendarClock, Flame, Plus, Pencil, Trash2 } from 'lucide-react';
 
 interface AuditLogViewerProps {
@@ -30,6 +32,7 @@ export default function AuditLogViewer({
 }: AuditLogViewerProps) {
   const [logs, setLogs] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   
@@ -37,7 +40,11 @@ export default function AuditLogViewer({
   const observer = useRef<IntersectionObserver | null>(null);
   const supabase = createClient();
 
-  const fetchLogs = async (offset = 0) => {
+  const fetching = useRef(false);
+  const fetchLogs = useCallback(async (offset = 0) => {
+    if (fetching.current) return;
+    fetching.current = true;
+    setFailed(false);
     try {
       if (offset === 0) setLoading(true);
       else setLoadingMore(true);
@@ -73,21 +80,26 @@ export default function AuditLogViewer({
         }
         setHasMore(data.length === PAGE_SIZE);
       }
-    } catch (err) {
-      console.error('Error fetching audit logs:', err);
+    } catch {
+      setFailed(true);
     } finally {
+      fetching.current = false;
       setLoading(false);
       setLoadingMore(false);
     }
-  };
+  }, [groupId, supabase]);
 
   useEffect(() => {
-    fetchLogs(0);
-  }, [groupId]);
+    const timer = window.setTimeout(() => void fetchLogs(), 0);
+    return () => {
+      window.clearTimeout(timer);
+      observer.current?.disconnect();
+    };
+  }, [fetchLogs]);
 
   const lastElementRef = useCallback((node: HTMLDivElement) => {
-    if (loading || loadingMore) return;
-    if (observer.current) observer.current.disconnect();
+    observer.current?.disconnect();
+    if (!node || failed || loading || loadingMore || !hasMore) return;
     
     observer.current = new IntersectionObserver(entries => {
       if (entries[0].isIntersecting && hasMore) {
@@ -96,7 +108,7 @@ export default function AuditLogViewer({
     });
     
     if (node) observer.current.observe(node);
-  }, [loading, loadingMore, hasMore, logs.length]);
+  }, [failed, loading, loadingMore, hasMore, logs.length, fetchLogs]);
 
   const getChangedByName = (log: AuditEntry) => {
     const u = log.users as any;
@@ -248,7 +260,7 @@ export default function AuditLogViewer({
   if (loading && logs.length === 0) {
     return (
       <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-        Loading universal audit logs...
+        <Busy>Loading group activity…</Busy>
       </div>
     );
   }
@@ -264,9 +276,9 @@ export default function AuditLogViewer({
         </div>
       </div>
 
-      {logs.length === 0 ? (
+      {failed && !logs.length ? null : logs.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: '40px' }}>
-          <div style={{ fontSize: '36px', marginBottom: '8px' }}>📜</div>
+          <div style={{ fontSize: '36px', marginBottom: '8px' }}><ReceiptIcon size={32} /></div>
           <p style={{ fontWeight: 600, marginBottom: '4px' }}>No activity yet</p>
           <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
             Changes to the group will appear here.
@@ -313,7 +325,7 @@ export default function AuditLogViewer({
 
           {loadingMore && (
             <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)', fontSize: '13px' }}>
-              Loading older logs...
+              <Busy>Loading older activity…</Busy>
             </div>
           )}
           {!hasMore && logs.length > 0 && (
@@ -323,6 +335,10 @@ export default function AuditLogViewer({
           )}
         </div>
       )}
+      {failed && <div className="card stack">
+        <p role="alert">Could not load {logs.length ? 'older ' : ''}activity.</p>
+        <button className="btn-secondary" onClick={() => fetchLogs(logs.length)}>Try again</button>
+      </div>}
     </div>
   );
 }

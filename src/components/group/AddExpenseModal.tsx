@@ -1,5 +1,6 @@
 'use client';
 
+import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
 import { useState, useMemo, useRef } from 'react';
 import { uploadReceipt } from '@/lib/receipts';
@@ -42,7 +43,8 @@ export default function AddExpenseModal({
   const [date, setDate] = useState(initialData?.date ? new Date(initialData.date).toISOString().split('T')[0] : (cycleDateStr || new Date().toISOString().split('T')[0]));
   const [selectedLabels, setSelectedLabels] = useState<string[]>(initialData?.labels || (recurringTemplate ? ['Scheduled Expense'] : []));
   const [splitType, setSplitType] = useState<SplitType>(recurringTemplate?.split_type || initialData?.split_type || 'equal');
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState('');
+  const loading = !!saving;
   const [error, setError] = useState('');
 
   const todayDate = new Date();
@@ -199,6 +201,7 @@ export default function AddExpenseModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     if (!description.trim() || total <= 0) return;
 
     if (Object.keys(payers).includes('') || selectedMembers.size === 0) {
@@ -225,7 +228,7 @@ export default function AddExpenseModal({
       }
     }
 
-    setLoading(true);
+    setSaving('Saving expense…');
     setError('');
 
     try {
@@ -328,6 +331,7 @@ export default function AddExpenseModal({
 
         // 4. Handle receipt
         if (receiptFile) {
+          setSaving('Uploading receipt…');
           try {
             const receiptUrl = await uploadReceipt(receiptFile, groupId, expenseId);
             await supabase
@@ -345,7 +349,7 @@ export default function AddExpenseModal({
       onClose();
     } catch (err: any) {
       setError(err.message || 'Failed to add expense');
-      setLoading(false);
+      setSaving('');
     }
   };
 
@@ -832,7 +836,7 @@ export default function AddExpenseModal({
               }}
               id="expense-submit"
             >
-              {loading ? 'Saving...' : initialData ? 'Save Changes' : 'Add Expense'}
+              {loading ? <Busy>{saving}</Busy> : initialData ? 'Save Changes' : 'Add Expense'}
             </button>
           </div>
         </form>

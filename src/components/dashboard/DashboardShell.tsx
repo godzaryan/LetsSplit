@@ -1,16 +1,20 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
-import { useRouter, usePathname } from 'next/navigation';
-import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useProgressRouter } from '@/components/ui/GlobalLoader';
+import Link from '@/components/ui/ProgressLink';
 import { createContext, useContext, useState, useEffect } from 'react';
-import GroupOnboardingWizard from './GroupOnboardingWizard';
-import JoinGroupModal from './JoinGroupModal';
-import UpiPromptModal from './UpiPromptModal';
-import Image from 'next/image';
-import { ChevronRight, KeyRound, Plus, LogIn, UserRound, Wallet } from 'lucide-react';
+import { Wordmark, DialogLoader } from '../ui/Brand';
+import { WalletIcon } from '../ui/Icons';
+import { ChevronRight, KeyRound, Plus, LogIn, UserRound } from 'lucide-react';
 import Sheet from '../ui/Sheet';
 import { Face } from '../ui/Faces';
+
+const GroupOnboardingWizard = dynamic(() => import('./GroupOnboardingWizard'), { loading: DialogLoader });
+const JoinGroupModal = dynamic(() => import('./JoinGroupModal'), { loading: DialogLoader });
+const UpiPromptModal = dynamic(() => import('./UpiPromptModal'), { loading: DialogLoader });
 
 interface Group {
   id: string;
@@ -45,7 +49,7 @@ export default function DashboardShell({
   const [showUpiPrompt, setShowUpiPrompt] = useState(false);
   const pathname = usePathname();
 
-  const router = useRouter();
+  const router = useProgressRouter();
   useEffect(() => {
     try { localStorage.setItem('letssplit.session-seen', '1'); } catch { /* Storage unavailable */ }
     const { data } = createClient().auth.onAuthStateChange((event, session) => {
@@ -98,7 +102,7 @@ export default function DashboardShell({
         <div><h3>{user?.display_name}</h3><small>{user?.email}</small></div>
         <div className="menu">
           <Link href="/auth/recover" onClick={() => setShowUserMenu(false)}><KeyRound size={19} />Recovery & device access<ChevronRight size={16} /></Link>
-          {user?.id && <button onClick={() => { setShowUserMenu(false); setShowUpiPrompt(true); }}><Wallet size={19} />{user.upi_id || 'Add UPI ID'}<ChevronRight size={16} /></button>}
+          {user?.id && <button onClick={() => { setShowUserMenu(false); setShowUpiPrompt(true); }}><WalletIcon size={19} />{user.upi_id || 'Add UPI ID'}<ChevronRight size={16} /></button>}
         </div>
         <p>Group members can have their own payment details. Check the recipient before sending money.</p>
       </div>
@@ -118,6 +122,6 @@ export function useWorkspace() {
 
 export function Brand() {
   return <Link className="brand" href="/dashboard" aria-label="LetsSplit · My groups">
-    <Image src="/money-bag.png" width={34} height={34} alt="" priority unoptimized />LetsSplit
+    <Wordmark />
   </Link>;
 }

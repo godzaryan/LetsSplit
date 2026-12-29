@@ -1,9 +1,10 @@
 'use client';
 
+import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
 import { useState } from 'react';
-import AnimatedIcon from '../ui/AnimatedIcon';
-import { X, CalendarClock, Settings, Trash2 } from 'lucide-react';
+import { CalendarIcon } from '../ui/Icons';
+import { X, Settings, Trash2 } from 'lucide-react';
 import Sheet from '../ui/Sheet';
 import { money, isTrackingTemplate } from '@/lib/display';
 
@@ -28,7 +29,8 @@ export default function ManageRecurringExpensesModal({
   onClose
 }: ManageRecurringExpensesModalProps) {
   const [view, setView] = useState<'list' | 'form'>('list');
-  const [loading, setLoading] = useState(false);
+  const [working, setWorking] = useState('');
+  const loading = !!working;
   const [error, setError] = useState('');
 
   // Form State
@@ -106,27 +108,33 @@ export default function ManageRecurringExpensesModal({
   };
 
   const handleDeactivate = async (id: string) => {
-    setLoading(true);
+    if (loading) return;
+    setWorking('Removing bill…');
+    setError('');
     try {
-      await supabase.from('recurring_expenses').update({ is_active: false }).eq('id', id);
-      onClose(); // Just close to refresh data
-    } catch (err: any) {
-      console.error(err);
+      const { error } = await supabase.from('recurring_expenses').update({ is_active: false }).eq('id', id);
+      if (error) throw error;
+      onClose();
+    } catch {
+      setError('Could not update bills. Please try again.');
     } finally {
-      setLoading(false);
+      setWorking('');
     }
   };
 
   const handleRemoveDefault = async (defName: string) => {
-    setLoading(true);
+    if (loading) return;
+    setWorking('Hiding bill…');
+    setError('');
     try {
       const updatedDefaults = [...removedDefaults, defName];
-      await supabase.from('groups').update({ removed_defaults: updatedDefaults }).eq('id', group.id);
+      const { error } = await supabase.from('groups').update({ removed_defaults: updatedDefaults }).eq('id', group.id);
+      if (error) throw error;
       onClose();
-    } catch (err: any) {
-      console.error(err);
+    } catch {
+      setError('Could not update bills. Please try again.');
     } finally {
-      setLoading(false);
+      setWorking('');
     }
   };
 
@@ -145,7 +153,8 @@ export default function ManageRecurringExpensesModal({
       return;
     }
 
-    setLoading(true);
+    if (loading) return;
+    setWorking('Saving bill…');
     setError('');
 
     try {
@@ -204,13 +213,14 @@ export default function ManageRecurringExpensesModal({
       onClose();
     } catch (err: any) {
       setError(err.message || 'Failed to save scheduled expense');
-      setLoading(false);
+      setWorking('');
     }
   };
 
   return (
     <Sheet title={view === 'list' ? 'Manage bills' : editId ? 'Edit bill' : 'New bill'}
-      className="manage-bills" busy={loading} onClose={view === 'form' ? () => setView('list') : onClose}>
+      className="manage-bills" busy={loading} onClose={view === 'form' ? () => { setError(''); setView('list'); } : onClose}>
+        {view === 'list' && (loading ? <Busy>{working}</Busy> : error && <p className="danger" role="alert">{error}</p>)}
         {view === 'list' ? (
           <div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
@@ -222,7 +232,7 @@ export default function ManageRecurringExpensesModal({
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'rgba(108, 92, 231, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-primary)' }}>
-                      <CalendarClock size={20} />
+                      <CalendarIcon size={20} />
                     </div>
                     <div>
                       <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--text-primary)', wordBreak: 'break-word' }}>{re.name}</div>
@@ -232,9 +242,9 @@ export default function ManageRecurringExpensesModal({
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '8px' }}>
-                    <button onClick={() => handleEdit(re)} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px' }}>Edit</button>
+                    <button disabled={loading} onClick={() => handleEdit(re)} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px' }}>Edit</button>
                     {re.name.toLowerCase() !== 'electricity bill' && (
-                      <button aria-label={`Remove ${re.name}`} onClick={() => handleDeactivate(re.id)} className="btn-secondary" style={{ padding: '6px', color: 'var(--accent-danger)' }}><Trash2 size={16} /></button>
+                      <button disabled={loading} aria-label={`Remove ${re.name}`} onClick={() => handleDeactivate(re.id)} className="btn-secondary" style={{ padding: '6px', color: 'var(--accent-danger)' }}><Trash2 size={16} /></button>
                     )}
                   </div>
                 </div>
@@ -256,8 +266,8 @@ export default function ManageRecurringExpensesModal({
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '8px' }}>
-                    <button onClick={() => { resetForm(def); setView('form'); }} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px' }}>Configure</button>
-                    <button aria-label={`Hide ${def}`} onClick={() => handleRemoveDefault(def)} className="btn-secondary" style={{ padding: '6px', color: 'var(--text-muted)' }}><X size={16} /></button>
+                    <button disabled={loading} onClick={() => { resetForm(def); setView('form'); }} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px' }}>Configure</button>
+                    <button disabled={loading} aria-label={`Hide ${def}`} onClick={() => handleRemoveDefault(def)} className="btn-secondary" style={{ padding: '6px', color: 'var(--text-muted)' }}><X size={16} /></button>
                   </div>
                 </div>
               ))}
@@ -267,7 +277,7 @@ export default function ManageRecurringExpensesModal({
               )}
             </div>
 
-            <button onClick={() => { resetForm(); setView('form'); }} className="btn-primary" style={{ width: '100%', padding: '12px', fontWeight: 600 }}>
+            <button disabled={loading} onClick={() => { resetForm(); setView('form'); }} className="btn-primary" style={{ width: '100%', padding: '12px', fontWeight: 600 }}>
               + Add Custom Bill
             </button>
           </div>
@@ -352,7 +362,7 @@ export default function ManageRecurringExpensesModal({
             {error && <div style={{ color: 'var(--accent-danger)', fontSize: '13px', padding: '8px', background: 'rgba(255,0,0,0.1)', borderRadius: '8px' }}>{error}</div>}
 
             <button type="submit" disabled={loading} className="btn-primary" style={{ padding: '12px', fontWeight: 600 }}>
-              {loading ? 'Saving...' : 'Save bill'}
+              {loading ? <Busy>{working}</Busy> : 'Save bill'}
             </button>
           </form>
         )}

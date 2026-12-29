@@ -3,7 +3,8 @@
 import { useState, useMemo } from 'react';
 import { money } from '@/lib/display';
 import AnimatedIcon from '../ui/AnimatedIcon';
-import { Calendar, ChevronLeft, ChevronRight, CheckCircle, ChevronDown, ChevronUp } from 'lucide-react';
+import { CalendarIcon } from '../ui/Icons';
+import { ChevronLeft, ChevronRight, CheckCircle, ChevronDown, ChevronUp } from 'lucide-react';
 
 
 interface MonthlyFixedExpensesProps {
@@ -91,7 +92,7 @@ export default function MonthlyFixedExpenses({
             background: 'rgba(108, 92, 231, 0.1)', color: 'var(--accent-primary)',
             display: 'flex', alignItems: 'center', justifyContent: 'center'
           }}>
-            <AnimatedIcon animationType="rotate"><Calendar size={18} color="currentColor" /></AnimatedIcon>
+            <AnimatedIcon animationType="rotate"><CalendarIcon size={18} color="currentColor" /></AnimatedIcon>
           </div>
           <h3 style={{ fontWeight: 700, fontSize: '15px', color: 'var(--text-primary)' }}>Bills</h3>
         </div>
@@ -217,7 +218,7 @@ export default function MonthlyFixedExpenses({
                       {isFullySettled ? (
                         <CheckCircle size={20} color="var(--accent-success)" />
                       ) : (
-                        <Calendar size={20} color="var(--accent-warning)" />
+                        <CalendarIcon size={20} color="var(--accent-warning)" />
                       )}
                     </div>
                     <div>

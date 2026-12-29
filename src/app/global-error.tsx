@@ -1,5 +1,7 @@
 'use client';
 
+import { TriangleAlert } from 'lucide-react';
+
 export default function GlobalError({
   error,
   reset,
@@ -31,7 +33,7 @@ export default function GlobalError({
             fontSize: '36px',
             margin: '0 auto 20px',
           }}>
-            💥
+            <TriangleAlert size={32} color="#b7371c" aria-hidden="true" />
           </div>
           <h1 style={{ fontWeight: 800, fontSize: '24px', marginBottom: '8px' }}>
             Something went wrong

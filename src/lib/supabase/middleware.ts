@@ -7,9 +7,10 @@ const seenKey = 'letssplit-session-seen';
 
 export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  const home = path === '/';
   const dashboard = path.startsWith('/dashboard');
   const sessionEndpoint = path === '/auth/session';
-  if (!dashboard && !sessionEndpoint && !path.startsWith('/api/receipts/') &&
+  if (!home && !dashboard && !sessionEndpoint && !path.startsWith('/api/receipts/') &&
       path !== '/auth/start' && path !== '/auth/recover') return NextResponse.next();
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -17,6 +18,13 @@ export async function updateSession(request: NextRequest) {
   const cookies = request.cookies.getAll();
   const current = cookies.some(({ name }) => isChunkLike(name, cookieKey));
   const legacy = cookies.filter(({ name }) => legacyKey !== cookieKey && isChunkLike(name, legacyKey));
+  // A cookie only selects the destination. The dashboard still verifies the user.
+  if (home) {
+    if (!current && !legacy.length) return NextResponse.next();
+    const saved = NextResponse.redirect(new URL('/dashboard', request.url));
+    saved.headers.set('Cache-Control', 'private, no-store');
+    return saved;
+  }
   const seen = request.cookies.get(seenKey)?.value === '1';
   if (!dashboard && !legacy.length && !current && !seen) return NextResponse.next();
 
