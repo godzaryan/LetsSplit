@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { Busy, DialogLoader } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useSyncExternalStore } from 'react';
 import { useProgressRouter } from '@/components/ui/GlobalLoader';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import ExpenseCard from './ExpenseCard';
@@ -17,9 +17,10 @@ import { Face, FacePicker, portraitCount, rememberPortrait, readPortrait } from 
 import Sheet from '../ui/Sheet';
 import Link from '@/components/ui/ProgressLink';
 import { useSearchParams } from 'next/navigation';
-import { createBillCalendar, monthKey } from '@/lib/bills';
+import { createBillCalendar, monthKey, type Bill } from '@/lib/bills';
 import { memberTotals } from '@/lib/spending';
-import { money, symbolFor, isTrackingTemplate } from '@/lib/display';
+import { errorMessage, money, symbolFor } from '@/lib/display';
+import { memberBalances, type Expense, type Group, type Membership, type Settlement } from '@/lib/ledger';
 import { PeopleIcon, HouseIcon } from '../ui/Icons';
 import { Plus, SlidersHorizontal, ArrowUpRight, ChevronRight, ChevronDown,
   Settings, History, Download, Search, Rows2, Rows3, LogIn, UserRound, Scale, ChevronLeft } from 'lucide-react';
@@ -29,17 +30,41 @@ const AddExpenseModal = dynamic(() => import('./AddExpenseModal'), { loading: Di
 const ManageRecurringExpensesModal = dynamic(() => import('./ManageRecurringExpensesModal'), { loading: DialogLoader });
 const SettleUpModal = dynamic(() => import('./SettleUpModal'), { loading: DialogLoader });
 const AuditLogViewer = dynamic(() => import('./AuditLogViewer'), { loading: () => <Busy>Loading activity…</Busy> });
+const GroupSettings = dynamic(() => import('./GroupSettings'), { loading: () => <Busy>Loading settings…</Busy> });
 const MembersPanel = dynamic(() => import('./MembersPanel'), { loading: () => <Busy>Loading members…</Busy> });
 
+type Layout = 'comfortable' | 'compact';
+
+function subscribeToPreferences(listener: () => void) {
+  window.addEventListener('storage', listener);
+  return () => window.removeEventListener('storage', listener);
+}
+
+function useExpenseLayout(groupId: string) {
+  const key = `letssplit_prefs_${groupId}`;
+  const [choice, setChoice] = useState<Layout>();
+  const saved = useSyncExternalStore<Layout>(subscribeToPreferences, () => {
+    try {
+      const prefs = JSON.parse(localStorage.getItem(key) || '{}');
+      return prefs.viewMode === 'compact' ? 'compact' : 'comfortable';
+    } catch { return 'comfortable'; }
+  }, () => 'comfortable');
+  function choose(viewMode: Layout) {
+    setChoice(viewMode);
+    try { localStorage.setItem(key, JSON.stringify({ viewMode })); } catch { /* Keep the in-memory choice. */ }
+  }
+  return [choice ?? saved, choose] as const;
+}
+
 interface GroupViewProps {
-  group: any;
-  members: any[];
-  expenses: any[];
-  settlements: any[];
+  group: Group;
+  members: Membership[];
+  expenses: Expense[];
+  settlements: Settlement[];
   currentUserId: string;
   currentMemberId: string;
   currentRole: string;
-  recurringExpenses?: any[];
+  recurringExpenses?: Bill[];
   billsUnavailable: boolean;
 }
 
@@ -51,7 +76,7 @@ export default function GroupView({
   currentUserId,
   currentMemberId,
   currentRole,
-  recurringExpenses: templates = [],
+  recurringExpenses = [],
   billsUnavailable,
 }: GroupViewProps) {
   const workspace = useWorkspace();
@@ -64,10 +89,9 @@ export default function GroupView({
   const thisMonth = monthKey(new Date());
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const billMonth = selectedMonth ?? thisMonth;
-  const recurringExpenses = useMemo(() => templates.filter(t => !isTrackingTemplate(t.name)), [templates]);
   const getBillMonth = useMemo(() => createBillCalendar(recurringExpenses, expenses), [recurringExpenses, expenses]);
   const [showManageRecurring, setShowManageRecurring] = useState(false);
-  const [recurringToPay, setRecurringToPay] = useState<{template: any, cycleDateStr: string, paid: number} | null>(null);
+  const [recurringToPay, setRecurringToPay] = useState<{template: Bill, cycleDateStr: string, paid: number} | null>(null);
   const [showAddExpense, setShowAddExpense] = useState(false);
   const [expenseNotice, setExpenseNotice] = useState('');
   useEffect(() => {
@@ -76,43 +100,20 @@ export default function GroupView({
     return () => clearTimeout(timer);
   }, [expenseNotice]);
   const [showSettleUp, setShowSettleUp] = useState(false);
-  const [expenseToEdit, setExpenseToEdit] = useState<any>(null);
+  const [expenseToEdit, setExpenseToEdit] = useState<Expense | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [expenseToDelete, setExpenseToDelete] = useState<string | null>(null);
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
   
-  // Advanced Filter State
   const [searchQuery, setSearchQuery] = useState('');
-  const [labelFilter, setLabelFilter] = useState('All');
+  const [labelFilter, setLabelFilter] = useState('');
   const [memberFilter, setMemberFilter] = useState('All');
   const [timeFilter, setTimeFilter] = useState('This Month');
   const [sortBy, setSortBy] = useState('date-desc');
-  const [viewMode, setViewMode] = useState<'comfortable' | 'compact'>('comfortable');
-
-  const PREFS_KEY = `letssplit_prefs_${group.id}`;
-
-  // Only the layout persists. Each visit to Expenses starts with the same filters.
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(PREFS_KEY);
-      if (saved) {
-        const p = JSON.parse(saved);
-        if (p.viewMode) setViewMode(p.viewMode);
-      }
-    } catch (e) {}
-  }, [PREFS_KEY]);
-
-  useEffect(() => {
-    const prefs = { viewMode };
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* Storage is optional. */ }
-  }, [viewMode, PREFS_KEY]);
+  const [viewMode, setViewMode] = useExpenseLayout(group.id);
 
   const router = useProgressRouter();
   const supabase = createClient();
-
-  const handleDeleteExpense = (expenseId: string) => {
-    setExpenseToDelete(expenseId);
-  };
 
   const executeDeleteExpense = async () => {
     if (!expenseToDelete || isDeleting) return;
@@ -122,9 +123,9 @@ export default function GroupView({
       if (error) throw error;
       setExpenseToDelete(null);
       router.refresh();
-    } catch (err: any) {
+    } catch (err) {
       setExpenseToDelete(null);
-      setErrorAlert(err.message || 'Failed to delete expense');
+      setErrorAlert(errorMessage(err, 'Failed to delete expense'));
     } finally {
       setIsDeleting(false);
     }
@@ -139,15 +140,8 @@ export default function GroupView({
     const positions = new Map(ordered.map((m,i) => [m.id, i % portraitCount]));
     return roster.map(m => ({...m, faceIndex: portraitIndex(m.users?.avatar_url) ?? positions.get(m.id)!, faceKey: `${currentUserId}.${m.id}`}));
   }, [accessRows, currentUserId]);
-  // Get member name helper
-  const getMemberName = (memberId: string): string => {
-    const member = members.find((m: any) => m.id === memberId);
-    if (!member) return 'Unknown';
-    if (member.roster_name) return member.roster_name;
-    return member.users?.display_name || member.users?.email?.split('@')[0] || 'Unknown';
-  };
-
-  // Calculate net balances
+  const names = new Map(members.map(m => [m.id, m.roster_name]));
+  const getMemberName = (id: string) => names.get(id) ?? 'Unknown';
   const approvedMembers = members.filter(m => m.roster_state !== 'archived');
 
   function openNewExpense() {
@@ -160,46 +154,8 @@ export default function GroupView({
     setShowAddExpense(true);
   }
 
-  const netBalances = useMemo(() => {
-    const balances: Record<string, number> = {};
+  const netBalances = useMemo(() => memberBalances(members, expenses, settlements), [members, expenses, settlements]);
 
-    // Initialize all members with 0
-    members.forEach((m: any) => {
-      balances[m.id] = 0;
-    });
-
-    // Process expenses
-    expenses.forEach((expense: any) => {
-      // Add what payers paid
-      expense.expense_payers?.forEach((p: any) => {
-        if (balances[p.member_id] !== undefined) {
-          balances[p.member_id] += Number(p.amount_paid);
-        }
-      });
-
-      // Subtract what each person owes
-      expense.expense_splits?.forEach((s: any) => {
-        if (balances[s.member_id] !== undefined) {
-          balances[s.member_id] -= Number(s.amount_owed);
-        }
-      });
-    });
-
-    // Process settlements
-    settlements.forEach((s: any) => {
-      const amount = Number(s.amount);
-      if (balances[s.from_member] !== undefined) {
-        balances[s.from_member] += amount;
-      }
-      if (balances[s.to_member] !== undefined) {
-        balances[s.to_member] -= amount;
-      }
-    });
-
-    return balances;
-  }, [expenses, settlements, members]);
-
-  // Simplified debts (greedy algorithm)
   const simplifiedDebts = useMemo(() => {
     const debtors: { id: string; amount: number }[] = [];
     const creditors: { id: string; amount: number }[] = [];
@@ -236,62 +192,24 @@ export default function GroupView({
     return transactions;
   }, [netBalances]);
 
-  // Stats
   // Bill payments are financial entries, but their history lives on the Bills tab.
   const regularExpenses = expenses.filter(expense => !expense.recurring_expense_id);
-  const totalExpenses = expenses.reduce((sum: number, e: any) => sum + Number(e.total_amount), 0);
-  let processedExpenses = [...regularExpenses];
-  
-  if (searchQuery.trim()) {
-    const q = searchQuery.toLowerCase();
-    processedExpenses = processedExpenses.filter(e => 
-      e.description?.toLowerCase().includes(q) || 
-      e.category?.toLowerCase().includes(q)
-    );
-  }
-  
-  if (labelFilter !== 'All') {
-    processedExpenses = processedExpenses.filter(e => e.labels && e.labels.includes(labelFilter));
-  }
-  
-  if (memberFilter !== 'All') {
-    processedExpenses = processedExpenses.filter(e => {
-      const paidBy = e.expense_payers?.some((p: any) => p.member_id === memberFilter);
-      const owes = e.expense_splits?.some((s: any) => s.member_id === memberFilter && s.amount_owed > 0);
-      return paidBy || owes;
-    });
-  }
-
-  if (timeFilter !== 'All Time') {
-    const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth();
-    
-    processedExpenses = processedExpenses.filter(e => {
-      const [yyyy, mm, dd] = e.date.split('-').map(Number);
-      const expDate = new Date(yyyy, mm - 1, dd);
-      const expYear = expDate.getFullYear();
-      const expMonth = expDate.getMonth();
-      
-      if (timeFilter === 'This Month') {
-        return expYear === currentYear && expMonth === currentMonth;
-      } else if (timeFilter === 'Previous Month') {
-        const prevMonth = currentMonth === 0 ? 11 : currentMonth - 1;
-        const prevYear = currentMonth === 0 ? currentYear - 1 : currentYear;
-        return expYear === prevYear && expMonth === prevMonth;
-      } else if (timeFilter === 'Last 4 months') {
-        const fourMonthsAgo = new Date(currentYear, currentMonth - 3, 1);
-        return expDate >= fourMonthsAgo;
-      } else if (timeFilter === 'Last 6 Months') {
-        const sixMonthsAgo = new Date(currentYear, currentMonth - 5, 1);
-        return expDate >= sixMonthsAgo;
-      } else if (timeFilter === 'Last 12 months') {
-        const twelveMonthsAgo = new Date(currentYear, currentMonth - 11, 1);
-        return expDate >= twelveMonthsAgo;
-      }
-      return true;
-    });
-  }
+  const totalExpenses = expenses.reduce((sum, e) => sum + Number(e.total_amount), 0);
+  const queryText = searchQuery.trim().toLowerCase();
+  const now = new Date();
+  const monthOffset = (offset: number) => monthKey(new Date(now.getFullYear(), now.getMonth() + offset, 1));
+  const recentMonths: Record<string, number> = { 'Last 4 months': 4, 'Last 6 Months': 6, 'Last 12 months': 12 };
+  const since = recentMonths[timeFilter] ? monthOffset(1 - recentMonths[timeFilter]) : '';
+  const exactMonth = timeFilter === 'This Month' ? thisMonth : timeFilter === 'Previous Month' ? monthOffset(-1) : '';
+  const processedExpenses = regularExpenses.filter(expense => {
+    if (exactMonth && !expense.date.startsWith(exactMonth)) return false;
+    if (since && expense.date < since) return false;
+    if (labelFilter && !expense.labels?.includes(labelFilter)) return false;
+    if (queryText && !expense.description?.toLowerCase().includes(queryText) &&
+      !expense.labels?.some(label => label.toLowerCase().includes(queryText))) return false;
+    return memberFilter === 'All' || expense.expense_payers?.some(p => p.member_id === memberFilter) ||
+      expense.expense_splits?.some(s => s.member_id === memberFilter && s.amount_owed > 0);
+  });
 
   processedExpenses.sort((a, b) => {
     if (sortBy === 'date-desc') return new Date(b.date).getTime() - new Date(a.date).getTime();
@@ -309,7 +227,7 @@ export default function GroupView({
   const remainingBills = billsUnavailable ? null : getBillMonth(billMonth).left;
 
   const handleExport = () => {
-    exportToCSV(expenses, settlements, members, group.name, currencySymbol, getMemberName);
+    exportToCSV(expenses, settlements, members, group.name, currencySymbol, getMemberName, netBalances);
   };
 
   const totals = useMemo(() => memberTotals(members, expenses), [members, expenses]);
@@ -330,7 +248,7 @@ export default function GroupView({
 
   function showExpenses(id = 'All') {
     setMemberFilter(id);
-    setLabelFilter('All');
+    setLabelFilter('');
     setTimeFilter('This Month');
     setSortBy('date-desc');
     setSearchQuery('');
@@ -362,12 +280,12 @@ export default function GroupView({
       currencySymbol={currencySymbol} getMemberName={getMemberName} currentMemberId={currentMemberId}
       currentRole={currentRole} viewMode={viewMode}
       onEdit={value => { setExpenseToEdit(value); setShowAddExpense(true); }}
-      onDelete={handleDeleteExpense} />);
+      onDelete={setExpenseToDelete} />);
   }
 
   const panels: Record<string,string> = {members:'Manage people', audit:'Group activity', settings:'Group settings', balances:'All balances'};
   const filters = [
-    {label:'Label', value:labelFilter, set:setLabelFilter, options:[['All','All labels'], ...(group.labels || []).map((l: string) => [l,l])]},
+    {label:'Label', value:labelFilter, set:setLabelFilter, options:[['','All labels'], ...Array.from(new Set(group.labels), l => [l,l])]},
     {label:'Member', value:memberFilter, set:setMemberFilter, options:[['All','Any member'], ...members.map(m => [m.id,getMemberName(m.id)])]},
     {label:'Time range', value:timeFilter, set:setTimeFilter,
       options:['All Time', 'This Month', 'Previous Month', 'Last 4 months', 'Last 6 Months', 'Last 12 months'].map(label => [label,label])},
@@ -455,7 +373,7 @@ export default function GroupView({
           </div>
           {processedExpenses.length ? expenseRows(processedExpenses) : <div className="card stack">
             <p>{regularExpenses.length ? 'No expenses match your filters.' : 'No expenses yet.'}</p>
-            {regularExpenses.length ? timeFilter === 'This Month' && labelFilter === 'All' && memberFilter === 'All' && !searchQuery
+            {regularExpenses.length ? timeFilter === 'This Month' && !labelFilter && memberFilter === 'All' && !searchQuery
               ? <button className="btn-secondary" onClick={() => setTimeFilter('All Time')}>View all time</button>
               : <button className="btn-secondary" onClick={() => showExpenses()}>Clear filters</button>
               : <button className="btn-primary" onClick={openNewExpense}>{approvedMembers.length ? 'Add first expense' : 'Add your first member'}</button>}
@@ -476,7 +394,7 @@ export default function GroupView({
             }} />}
         </div>}
         {activeTab === 'members' && <MembersPanel group={group} members={accessRows} roster={members} initialEditor={editor} currentRole={currentRole} />}
-        {activeTab === 'audit' && <div className="sub-panel"><AuditLogViewer groupId={group.id} getMemberName={getMemberName} currencySymbol={currencySymbol} /></div>}
+        {activeTab === 'audit' && <div className="sub-panel"><AuditLogViewer groupId={group.id} currencySymbol={currencySymbol} /></div>}
         {activeTab === 'settings' && <GroupSettings group={group} currentRole={currentRole} />}
         {activeTab === 'balances' && <div className="card sub-panel">
           <BalanceSummary members={members} netBalances={netBalances} simplifiedDebts={simplifiedDebts} currencySymbol={currencySymbol}
@@ -538,13 +456,13 @@ export default function GroupView({
           groupId={group.id}
           members={members.filter(m => m.roster_state !== 'archived' ||
             [expenseToEdit?.expense_splits, expenseToEdit?.expense_payers]
-              .some(rows => rows?.some((row: { member_id: string }) => row.member_id === m.id)))}
+              .some(rows => rows?.some(row => row.member_id === m.id)))}
           currency={group.currency}
           currencySymbol={currencySymbol}
           currentMemberId={currentMemberId}
           initialData={expenseToEdit}
           groupLabels={Array.from(new Set<string>([
-            ...(group.labels || []).filter((l: string) => !isTrackingTemplate(l)),
+            ...(group.labels ?? []),
             ...(expenseToEdit?.labels ?? []),
           ]))}
           linkedBillName={recurringExpenses.find(t => t.id === expenseToEdit?.recurring_expense_id)?.name}
@@ -552,26 +470,26 @@ export default function GroupView({
           cycleDateStr={recurringToPay?.cycleDateStr}
           paidAlready={recurringToPay?.paid}
           paidCycles={recurringToPay ? expenses.filter(e => e.recurring_expense_id === recurringToPay.template.id)
-            .map(e => e.cycle_date) : undefined}
+            .flatMap(e => e.cycle_date ? [e.cycle_date] : []) : undefined}
           onSaved={setExpenseNotice}
-          onClose={() => {
+          onClose={refresh => {
             setShowAddExpense(false);
             setExpenseToEdit(null);
             setRecurringToPay(null);
-            router.refresh();
+            if (refresh) router.refresh();
           }}
         />
       )}
       {showManageRecurring && (
         <ManageRecurringExpensesModal
-          group={group}
+          groupId={group.id}
           members={members}
           currencySymbol={currencySymbol}
           currentMemberId={currentMemberId}
           recurringExpenses={recurringExpenses}
-          onClose={() => {
+          onClose={changed => {
             setShowManageRecurring(false);
-            router.refresh();
+            if (changed) router.refresh();
           }}
         />
       )}
@@ -611,321 +529,6 @@ export default function GroupView({
         isAlert={true}
         onConfirm={() => setErrorAlert(null)}
         onCancel={() => setErrorAlert(null)}
-      />
-    </div>
-  );
-}
-
-// Group settings inline component
-function GroupSettings({ group, currentRole }: { group: any; currentRole: string }) {
-  const [copyState, setCopyState] = useState('');
-  const currencySymbol = group.currency === 'INR' ? '₹' : group.currency === 'USD' ? '$' : group.currency === 'EUR' ? '€' : '¤';
-
-  const copyInviteCode = async () => {
-    setCopyState('copying');
-    try {
-      await navigator.clipboard.writeText(group.invite_code);
-      setCopyState('copied');
-      setTimeout(() => setCopyState(''), 2000);
-    } catch {
-      setCopyState('blocked');
-    }
-  };
-
-  return (
-    <div className="animate-fade-in sub-panel">
-      <div className="card" style={{ marginBottom: '16px' }}>
-        <h3 style={{ fontWeight: 700, fontSize: '16px', marginBottom: '16px' }}>Invite Code</h3>
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '12px',
-          flexWrap: 'wrap',
-        }}>
-          <div style={{
-            flex: 1,
-            padding: '14px 18px',
-            background: 'var(--bg-secondary)',
-            borderRadius: '12px',
-            border: '1px solid var(--border-subtle)',
-            fontFamily: 'monospace',
-            fontSize: '20px',
-            fontWeight: 700,
-            letterSpacing: '4px',
-            textAlign: 'center',
-            color: 'var(--accent-primary-light)',
-          }}>
-            {group.invite_code || 'No invite code'}
-          </div>
-          <button
-            className="btn-secondary"
-            disabled={!group.invite_code || copyState === 'copying'}
-            onClick={copyInviteCode}
-            style={{ whiteSpace: 'nowrap', padding: '14px 20px' }}
-          >
-            {copyState === 'copying' ? <Busy>Copying…</Busy> : copyState === 'copied' ? 'Copied' : 'Copy'}
-          </button>
-        </div>
-        {copyState === 'blocked' && <p role="status">Select the code above to copy it manually.</p>}
-        {group.invite_expires_at && (
-          <p style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '8px' }}>
-            Expires: {new Date(group.invite_expires_at).toLocaleDateString()}
-          </p>
-        )}
-        <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginTop: '12px' }}>
-          Share this code with friends so they can join your group.
-        </p>
-      </div>
-
-      <div className="card" style={{ marginBottom: '16px' }}>
-        <h3 style={{ fontWeight: 700, fontSize: '16px', marginBottom: '12px' }}>Group Details</h3>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Name</span>
-            <p style={{ fontWeight: 500, marginTop: '2px' }}>{group.name}</p>
-          </div>
-          <div>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Currency</span>
-            <p style={{ fontWeight: 500, marginTop: '2px' }}>{currencySymbol}</p>
-          </div>
-          <div>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Created</span>
-            <p style={{ fontWeight: 500, marginTop: '2px' }}>{new Date(group.created_at).toLocaleDateString()}</p>
-          </div>
-          {group.description && (
-            <div>
-              <span style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Description</span>
-              <p style={{ fontWeight: 500, marginTop: '2px' }}>{group.description}</p>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {currentRole === 'owner' && (
-        <>
-          <GroupLabelsEditor group={group} />
-          <ExpenseEditingSettings group={group} />
-          <DeleteGroupSettings group={group} />
-        </>
-      )}
-
-      {currentRole !== 'owner' && (
-        <div className="card" style={{ borderColor: 'rgba(255,107,107,0.2)' }}>
-          <h3 style={{ fontWeight: 700, fontSize: '16px', marginBottom: '8px', color: 'var(--accent-danger)' }}>
-            Your Role: {currentRole.charAt(0).toUpperCase() + currentRole.slice(1)}
-          </h3>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '13px' }}>
-            {currentRole === 'admin'
-              ? 'You can manage members and expenses.'
-              : 'You can add expenses and view group activity.'}
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function GroupLabelsEditor({ group }: { group: any }) {
-  const [labelsText, setLabelsText] = useState(group.labels ? group.labels.join(', ') : '');
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState('');
-  const supabase = createClient();
-  const router = useProgressRouter();
-
-  const handleSaveLabels = async () => {
-    setIsSaving(true);
-    setSaveMessage('');
-    
-    const labelArray = labelsText
-      .split(',')
-      .map((l: string) => l.trim())
-      .filter((l: string) => l.length > 0);
-
-    try {
-      const { error } = await supabase
-        .from('groups')
-        .update({ labels: labelArray })
-        .eq('id', group.id);
-      if (error) throw error;
-      setSaveMessage('Labels updated!');
-      router.refresh();
-      setTimeout(() => setSaveMessage(''), 3000);
-    } catch {
-      setSaveMessage('Error saving labels');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  return (
-    <div className="card" style={{ marginBottom: '16px' }}>
-      <h3 style={{ fontWeight: 700, fontSize: '16px', marginBottom: '12px' }}>Group Expense Labels</h3>
-      <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginBottom: '16px' }}>
-        Customize the labels available for tagging expenses in this group (comma separated).
-      </p>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <input
-          type="text"
-          className="input-field"
-          value={labelsText}
-          onChange={(e) => setLabelsText(e.target.value)}
-          placeholder="e.g. Rent, Groceries, Trip"
-        />
-        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '12px' }}>
-          {saveMessage && (
-            <span style={{ fontSize: '13px', color: saveMessage.includes('Error') ? 'var(--accent-danger)' : 'var(--accent-success)' }}>
-              {saveMessage}
-            </span>
-          )}
-          <button
-            className="btn-primary"
-            onClick={handleSaveLabels}
-            disabled={isSaving}
-            style={{ padding: '8px 16px', fontSize: '13px' }}
-          >
-            {isSaving ? <Busy>Saving…</Busy> : 'Save Labels'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ExpenseEditingSettings({ group }: { group: any }) {
-  const [allowAny, setAllowAny] = useState(group.allow_any_member_to_edit_expenses || false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState('');
-  const supabase = createClient();
-  const router = useProgressRouter();
-
-  const handleToggle = async () => {
-    setIsSaving(true);
-    setSaveMessage('');
-    const newValue = !allowAny;
-    
-    try {
-      const { error } = await supabase
-        .from('groups')
-        .update({ allow_any_member_to_edit_expenses: newValue })
-        .eq('id', group.id);
-      if (error) throw error;
-      setAllowAny(newValue);
-      setSaveMessage('Setting updated!');
-      router.refresh();
-      setTimeout(() => setSaveMessage(''), 3000);
-    } catch {
-      setSaveMessage('Error updating setting');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  return (
-    <div className="card" style={{ marginBottom: '16px' }}>
-      <h3 style={{ fontWeight: 700, fontSize: '16px', marginBottom: '12px' }}>Expense Edit Permissions</h3>
-      <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginBottom: '16px' }}>
-        By default, only the Creator, Payer, or Admin can edit an expense. You can remove this restriction so anyone in the group can edit any expense.
-      </p>
-      
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px', background: 'var(--bg-secondary)', borderRadius: '12px', border: '1px solid var(--border-subtle)' }}>
-        <div>
-          <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)' }}>Allow anyone to edit</div>
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{allowAny ? 'All members can edit any expense' : 'Restricted to Creator/Payer/Admin'}</div>
-        </div>
-        
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          {saveMessage && (
-            <span style={{ fontSize: '12px', color: saveMessage.includes('Error') ? 'var(--accent-danger)' : 'var(--accent-success)' }}>
-              {saveMessage}
-            </span>
-          )}
-          {isSaving && <Busy>Saving…</Busy>}
-          <button role="switch" aria-label="Allow anyone to edit" aria-checked={allowAny}
-            onClick={handleToggle}
-            disabled={isSaving}
-            style={{
-              width: '44px',
-              height: '24px',
-              borderRadius: '12px',
-              background: allowAny ? 'var(--accent-success)' : 'var(--bg-hover)',
-              border: 'none',
-              cursor: 'pointer',
-              position: 'relative',
-              transition: 'background 0.2s ease'
-            }}
-          >
-            <div style={{
-              width: '20px',
-              height: '20px',
-              borderRadius: '50%',
-              background: 'white',
-              position: 'absolute',
-              top: '2px',
-              left: allowAny ? '22px' : '2px',
-              transition: 'left 0.2s ease'
-            }} />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function DeleteGroupSettings({ group }: { group: any }) {
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
-  const supabase = createClient();
-  const router = useProgressRouter();
-
-  const handleDelete = async () => {
-    setIsDeleting(true);
-    setErrorMessage('');
-    
-    try {
-      const { error } = await supabase.from('groups').delete().eq('id', group.id);
-      if (error) throw error;
-      
-      // Navigate to dashboard on success
-      router.push('/dashboard');
-      router.refresh();
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to delete group');
-      setIsDeleting(false);
-      setShowConfirm(false);
-    }
-  };
-
-  return (
-    <div className="card" style={{ marginBottom: '16px', borderColor: 'rgba(255,107,107,0.2)' }}>
-      <h3 style={{ fontWeight: 700, fontSize: '16px', marginBottom: '12px', color: 'var(--accent-danger)' }}>Delete Group</h3>
-      <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginBottom: '16px' }}>
-        Permanently delete this group and all its data (expenses, members, recurring expenses). This action cannot be undone.
-      </p>
-      
-      {errorMessage && (
-        <div style={{ marginBottom: '16px', color: 'var(--accent-danger)', fontSize: '13px' }}>
-          {errorMessage}
-        </div>
-      )}
-
-      <button
-        className="btn-primary"
-        onClick={() => setShowConfirm(true)}
-        style={{ background: 'var(--accent-danger)', padding: '10px 16px', fontSize: '14px', fontWeight: 600 }}
-      >
-        Delete Group
-      </button>
-
-      <ConfirmDialog
-        isOpen={showConfirm}
-        title="Delete Group"
-        message={`Are you sure you want to completely delete "${group.name}"? This will delete all expenses, settlements, and member records forever. This cannot be undone!`}
-        confirmText="Yes, Delete Group"
-        pending={isDeleting ? 'Deleting group…' : undefined}
-        type="danger"
-        onConfirm={handleDelete}
-        onCancel={() => setShowConfirm(false)}
       />
     </div>
   );

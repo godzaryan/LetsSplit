@@ -1,5 +1,7 @@
 'use client';
 
+import type { Group, Membership, RosterMember } from '@/lib/ledger';
+import { errorMessage } from '@/lib/display';
 import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
 import { useProgressRouter } from '@/components/ui/GlobalLoader';
@@ -8,13 +10,11 @@ import { Face, ProfileAvatar } from '../ui/Faces';
 import ConfirmDialog from '../ui/ConfirmDialog';
 
 interface MembersPanelProps {
-  group: any;
-  members: any[];
+  group: Group;
+  members: Membership[];
   currentRole: string;
   initialEditor: string;
-  roster: Array<{
-    id: string; roster_state: string; roster_name: string; payment_upi: string; faceIndex: number; faceKey: string;
-  }>;
+  roster: RosterMember[];
 }
 
 export default function MembersPanel({
@@ -54,50 +54,28 @@ export default function MembersPanel({
       setEditing(null);
       router.refresh();
     } catch (err) {
-      setErrorAlert(err && typeof err === 'object' && 'message' in err ? String(err.message) : 'Could not save member');
+      setErrorAlert(errorMessage(err, 'Couldn’t save this person.'));
     } finally {
       setMemberToRemove(null);
       setAction('');
     }
   }
 
-  const handleApproveMember = async (memberId: string) => {
+  async function reviewRequest(memberId: string, decision: 'Approve' | 'Reject') {
     if (loading) return;
-    setAction('Approve' + memberId);
+    setAction(decision + memberId);
     try {
-      const { error } = await supabase
-        .from('group_members')
-        .update({ status: 'approved' })
-        .eq('id', memberId);
-
+      const requests = supabase.from('group_members');
+      const change = decision === 'Approve' ? requests.update({ status: 'approved' }) : requests.delete();
+      const { error } = await change.eq('id', memberId);
       if (error) throw error;
       router.refresh();
-    } catch (err: any) {
-      console.error('Failed to approve member:', err);
-      setErrorAlert(err.message || 'Failed to approve member');
+    } catch (err) {
+      setErrorAlert(errorMessage(err, 'Couldn’t update this request.'));
     } finally {
       setAction('');
     }
-  };
-
-  const handleRejectMember = async (memberId: string) => {
-    if (loading) return;
-    setAction('Reject' + memberId);
-    try {
-      const { error } = await supabase
-        .from('group_members')
-        .delete()
-        .eq('id', memberId);
-
-      if (error) throw error;
-      router.refresh();
-    } catch (err: any) {
-      console.error('Failed to reject member:', err);
-      setErrorAlert(err.message || 'Failed to reject member');
-    } finally {
-      setAction('');
-    }
-  };
+  }
 
   const approvedMembers = roster.filter(m => m.roster_state !== 'archived');
   const pendingMembers = members.filter(m => m.status === 'pending');
@@ -161,10 +139,10 @@ export default function MembersPanel({
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '8px' }}>
-                    <button disabled={loading} onClick={() => handleApproveMember(member.id)} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px', minHeight: 'auto' }}>
+                    <button disabled={loading} onClick={() => reviewRequest(member.id, 'Approve')} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px', minHeight: 'auto' }}>
                       {action === 'Approve' + member.id ? <Busy>Approving…</Busy> : 'Approve'}
                     </button>
-                    <button disabled={loading} onClick={() => handleRejectMember(member.id)} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px', minHeight: 'auto', background: 'rgba(255, 26, 26, 0.1)', color: 'var(--accent-danger)' }}>
+                    <button disabled={loading} onClick={() => reviewRequest(member.id, 'Reject')} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px', minHeight: 'auto', background: 'rgba(255, 26, 26, 0.1)', color: 'var(--accent-danger)' }}>
                       {action === 'Reject' + member.id ? <Busy>Rejecting…</Busy> : 'Reject'}
                     </button>
                   </div>

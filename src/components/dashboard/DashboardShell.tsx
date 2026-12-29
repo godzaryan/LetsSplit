@@ -18,11 +18,9 @@ const ProfileSheet = dynamic(() => import('./ProfileSheet'), { loading: DialogLo
 interface Group {
   id: string;
   name: string;
-  icon_url: string | null;
   currency: string;
   role: string;
   status: string;
-  memberId: string;
 }
 
 export default function DashboardShell({

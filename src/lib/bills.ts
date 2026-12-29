@@ -1,3 +1,5 @@
+import type { SplitType, SavedShare } from './splits';
+
 export type Bill = {
   id: string;
   name: string;
@@ -5,7 +7,34 @@ export type Bill = {
   start_date: string;
   end_date?: string | null;
   amount: number;
+  split_type?: SplitType;
+  recurring_expense_splits?: SavedShare[];
 };
+
+export type BillPrice = { variable: boolean; amount: string };
+
+// The existing calendar stores zero for an unknown amount. A payment must still be positive.
+export function priceForBill(amount?: number): BillPrice {
+  const variable = amount !== undefined && Number(amount) === 0;
+  return { variable, amount: variable || amount === undefined ? '' : String(amount) };
+}
+
+export function billAmount(price: BillPrice) {
+  if (price.variable) return 0;
+  const amount = Number(price.amount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount >= 1e10 || cents(amount) !== amount) {
+    throw new Error('Enter a positive amount with up to two decimal places.');
+  }
+  return amount;
+}
+
+export function localDate(date = new Date()) {
+  return `${monthKey(date)}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function initialRent(price: BillPrice, date = new Date()) {
+  return { name: 'Rent', cycle: 'monthly', amount: billAmount(price), start_date: monthKey(date) + '-01' };
+}
 
 export type BillPayment = {
   id: string;
@@ -36,7 +65,7 @@ export function activeInMonth(bill: Bill, month: string) {
 
 export const cents = (value: number) => Math.round(value * 100) / 100;
 
-export function billForMonth(bill: Bill, payments: BillPayment[]) {
+export function billForMonth<T extends BillPayment>(bill: Bill, payments: T[]) {
   const target = Number(bill.amount || 0);
   const paid = cents(payments.reduce((sum, entry) => sum + Number(entry.total_amount), 0));
   const final = payments.some(entry => entry.labels?.includes(PAID_IN_FULL));
@@ -48,8 +77,8 @@ export function billForMonth(bill: Bill, payments: BillPayment[]) {
 }
 
 // Index payments once so the tab count and the calendar use the same billing cycles.
-export function createBillCalendar(recurringExpenses: Bill[], expenses: BillPayment[]) {
-  const payments = new Map<string, BillPayment[]>();
+export function createBillCalendar<T extends BillPayment>(recurringExpenses: Bill[], expenses: T[]) {
+  const payments = new Map<string, T[]>();
   const history = new Set<string>();
   for (const entry of expenses) {
     if (!entry.recurring_expense_id) continue;

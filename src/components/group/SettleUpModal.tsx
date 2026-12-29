@@ -2,18 +2,18 @@
 
 import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { generateUPILink } from '@/lib/payments';
 import PaymentQR from './PaymentQR';
-import AnimatedIcon from '../ui/AnimatedIcon';
+import type { RosterMember } from '@/lib/ledger';
 import { Sparkles, Pencil, CheckCircle2, Rocket, QrCode } from 'lucide-react';
 import Sheet from '../ui/Sheet';
 import { Face } from '../ui/Faces';
-import { money } from '@/lib/display';
+import { money, errorMessage } from '@/lib/display';
 
 interface SettleUpModalProps {
   groupId: string;
-  members: any[];
+  members: RosterMember[];
   simplifiedDebts: { from: string; to: string; amount: number }[];
   currencySymbol: string;
   getMemberName: (id: string) => string;
@@ -46,12 +46,8 @@ export default function SettleUpModal({
   const [error, setError] = useState('');
   const [settled, setSettled] = useState<Set<number>>(new Set());
   const [showQRIndex, setShowQRIndex] = useState<number | null>(null);
-  const [isAndroid, setIsAndroid] = useState(false);
+  const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
   const supabase = createClient();
-
-  useEffect(() => {
-    setIsAndroid(/Android/i.test(navigator.userAgent));
-  }, []);
 
   const handleSettleSuggested = async (debt: { from: string; to: string; amount: number }, index: number) => {
     if (loading || settled.has(index)) return;
@@ -72,8 +68,8 @@ export default function SettleUpModal({
 
       if (error) throw error;
       setSettled(new Set([...settled, index]));
-    } catch (err: any) {
-      setError(err.message || 'Failed to record settlement');
+    } catch (err) {
+      setError(errorMessage(err, 'Couldn’t record the settlement.'));
     } finally {
       setRecording(null);
     }
@@ -105,8 +101,8 @@ export default function SettleUpModal({
 
       if (error) throw error;
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Failed to record settlement');
+    } catch (err) {
+      setError(errorMessage(err, 'Couldn’t record the settlement.'));
       setRecording(null);
     }
   };
@@ -143,9 +139,9 @@ export default function SettleUpModal({
               }}
             >
               {m === 'suggested' ? (
-                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}><AnimatedIcon animationType="hover-bounce"><Sparkles size={14} color="currentColor" /></AnimatedIcon> Suggested</span>
+                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}><span className="icon-motion"><Sparkles size={14} color="currentColor" /></span> Suggested</span>
               ) : (
-                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}><AnimatedIcon animationType="hover-bounce"><Pencil size={14} color="currentColor" /></AnimatedIcon> Custom</span>
+                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}><span className="icon-motion"><Pencil size={14} color="currentColor" /></span> Custom</span>
               )}
             </button>
           ))}
@@ -161,7 +157,7 @@ export default function SettleUpModal({
                 borderRadius: '12px',
               }}>
                 <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '8px', color: 'var(--accent-success)' }}>
-                  <AnimatedIcon animationType="hover-bounce"><CheckCircle2 size={36} color="currentColor" /></AnimatedIcon>
+                  <span className="icon-motion"><CheckCircle2 size={36} color="currentColor" /></span>
                 </div>
                 <p style={{ fontWeight: 600, color: 'var(--accent-success)' }}>All settled!</p>
               </div>
@@ -203,7 +199,7 @@ export default function SettleUpModal({
                               gap: '4px',
                             }}
                           >
-                            <AnimatedIcon animationType="hover-bounce"><Rocket size={12} color="currentColor" /></AnimatedIcon> Pay Now
+                            <span className="icon-motion"><Rocket size={12} color="currentColor" /></span> Pay Now
                           </a>
                         )}
                         <button
@@ -212,7 +208,7 @@ export default function SettleUpModal({
                           style={{ fontSize: '11px', padding: '6px 10px', display: 'flex', alignItems: 'center', gap: '4px' }}
                           title="Payment QR"
                         >
-                          <AnimatedIcon animationType="hover-bounce"><QrCode size={12} color="currentColor" /></AnimatedIcon> QR
+                          <span className="icon-motion"><QrCode size={12} color="currentColor" /></span> QR
                         </button>
                         <button
                           className={settled.has(i) ? 'btn-secondary' : 'btn-primary'}
@@ -258,7 +254,7 @@ export default function SettleUpModal({
                 onChange={(e) => setFromMember(e.target.value)}
               >
                 <option value="" disabled>Choose member</option>
-                {members.map((m: any) => (
+                {members.map(m => (
                   <option key={m.id} value={m.id}>{getMemberName(m.id)}</option>
                 ))}
               </select>
@@ -274,7 +270,7 @@ export default function SettleUpModal({
                 onChange={(e) => setToMember(e.target.value)}
               >
                 <option value="">Select member</option>
-                {members.filter((m: any) => m.id !== fromMember).map((m: any) => (
+                {members.filter(m => m.id !== fromMember).map(m => (
                   <option key={m.id} value={m.id}>{getMemberName(m.id)}</option>
                 ))}
               </select>

@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { Check, ChevronLeft, ChevronRight, ChevronDown, Plus, Wifi } from 'lucide-react';
+import type { Expense } from '@/lib/ledger';
 import { money } from '@/lib/display';
 import { CalendarIcon, HouseIcon, PowerIcon, ReceiptIcon } from '../ui/Icons';
 import { monthKey, cents, type Bill, type BillPayment, type createBillCalendar } from '@/lib/bills';
@@ -10,12 +11,12 @@ interface MonthlyFixedExpensesProps {
   hasBills: boolean;
   month: string;
   onMonthChange: (month: string) => void;
-  getBillMonth: ReturnType<typeof createBillCalendar>;
-  expenses: BillPayment[];
+  getBillMonth: ReturnType<typeof createBillCalendar<Expense>>;
+  expenses: Expense[];
   currencySymbol: string;
   currentRole: string;
   getMemberName: (id: string) => string;
-  renderPayments: (payments: BillPayment[]) => ReactNode;
+  renderPayments: (payments: Expense[]) => ReactNode;
   onSettleMonth: (bill: Bill, cycleDateStr: string, paid: number) => void;
 }
 

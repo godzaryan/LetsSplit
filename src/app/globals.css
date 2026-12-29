@@ -73,9 +73,7 @@ svg { flex-shrink: 0; }
 .smile-base path:first-child { fill:var(--brand-mint); }
 .icon-motion { display:inline-flex; align-items:center; justify-content:center; transition:transform .2s ease; }
 @media (hover:hover) and (prefers-reduced-motion:no-preference) {
-  .icon-motion.hover-bounce:hover { transform:translateY(-2px); }
-  .icon-motion.rotate:hover { transform:rotate(12deg); }
-  .icon-motion.scale:hover, .icon-motion.hover-pulse:hover { transform:scale(1.09); }
+  .icon-motion:hover { transform:translateY(-2px); }
 }
 hr { border-color: var(--border-subtle); margin-block: 6px; }
 input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent-primary); flex-shrink: 0; }
@@ -104,37 +102,28 @@ input::placeholder,textarea::placeholder { color: #817994; }
 .round { display: grid; place-items: center; padding: 0; min-height: 44px; width: 44px; height: 44px; flex-shrink: 0; }
 .positive { color: var(--accent-success); }
 .danger { color: var(--accent-danger); }
-.gradient-text { color: var(--accent-primary); }
-.card,.glass,.sheet,.segments,.person-detail,.look {
+.card,.sheet,.segments,.person-detail,.look {
   -webkit-backdrop-filter: blur(26px) saturate(125%);
   backdrop-filter: blur(26px) saturate(125%);
 }
-.card,.glass {
+.card {
   border-radius: 30px; padding: 24px; border: 1px solid #fffffff0;
   background: #ffffffa6; box-shadow: var(--shadow-md); min-width: 0;
 }
-.glass,.sheet { background: #fbfafff7; box-shadow: var(--shadow-lg); border-radius: 30px; }
-.glass { max-height: 90dvh !important; overflow: auto; overscroll-behavior: contain; }
-.glass h2 { font-size: 24px !important; }
-.glass form div,.sheet div, .sheet form { min-width: 0; overflow-wrap: anywhere; }
+.sheet { background: #fbfafff7; box-shadow: var(--shadow-lg); border-radius: 30px; }
+.sheet div,.sheet form { min-width: 0; overflow-wrap: anywhere; }
 .sheet form select,.sheet form input { min-width: 0; }
 .sheet form button[type=submit] { min-height: 44px; }
 .sheet button { line-height: 1.3; }
-.glass input[readonly] { background: #eee9ff !important; }
 .sheet form label,.sheet select,.sheet button { letter-spacing: -.012em; }
 .sheet input[type=date] { appearance: none; }
-.glass form > div:last-child:has(button[type=submit]) { padding: 10px 0; }
 .payments .payment-row { display:flex; align-items:center; gap:12px; font-size:14px; }
 .payment-row strong { letter-spacing:-.03em; font-size:19px; display:block; }
-.manage-bills .sheet-body > div:nth-child(2) > div:first-child > div { gap:7px; flex-wrap:wrap; }
-.manage-bills form > div { min-width:0; flex-wrap:wrap; }
-.manage-bills form label { line-height:1.4; }
 .manage-bills .btn-secondary, .payments button { min-width:40px; min-height:40px; }
 @media (max-width:480px) {
   .payments .payment-row { width:100%; }
   .payments .payment-row + div { width:100%; }
   .payments .payment-row + div button { flex:1; }
-  .manage-bills .sheet-body > div:nth-child(2) > div:first-child > div { padding:12px !important; }
   .sheet form input[type=month] { appearance:none; }
 }
 
@@ -428,6 +417,27 @@ input::placeholder,textarea::placeholder { color: #817994; }
 }
 .menu svg:first-child { color:var(--accent-primary); }
 .menu svg + svg { margin-left:auto; }
+.rent-choice { cursor:pointer; font-size:18px; }
+.bill-amount { display:grid; gap:12px; padding:14px; border-radius:20px; background:var(--bg-hover); }
+.bill-amount .between { flex-wrap:wrap; gap:8px; font-size:14px; font-weight:600; }
+.bill-amount .segments button { min-height:40px; }
+.bill-amount small,.manage-bills small { line-height:1.45; }
+.bill-setting { display:grid; align-items:center; grid-template-columns:auto minmax(0,1fr) auto auto; gap:10px; }
+.bill-setting .btn-secondary { padding:8px 14px; font-size:14px; }
+.bill-setting .entry-icon { color:var(--accent-primary); }
+.bill-setting strong { display:block; overflow-wrap:anywhere; }
+.manage-bills fieldset { border:0; padding:0; margin:0; }
+.manage-bills .input-field,.bill-amount .input-field { width:100%; }
+.bill-cycle { display:grid; gap:6px; }
+.bill-dates { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,164px),1fr)); gap:12px; }
+.bill-dates label { min-width:0; }
+.bill-preset { width:100%; min-height:44px; color:var(--accent-primary-light); font-size:15px; font-weight:600; }
+@media (max-width:380px) {
+  .bill-setting { grid-template-columns:minmax(0,1fr) auto auto; }
+  .bill-setting .entry-icon { display:none; }
+  .bill-amount .segments { display:flex; width:100%; }
+  .bill-amount .segments button { flex:1; }
+}
 .wizard { width:min(548px,calc(100% - 30px)); }
 .progress { display:flex; gap:5px; margin-bottom:20px; }
 .progress span { flex:1; height:5px; border-radius:10px; background:#e6e0f4; transition:background .3s; }
@@ -457,10 +467,6 @@ input::placeholder,textarea::placeholder { color: #817994; }
 .choices button[aria-pressed=true] { outline:3px solid var(--accent-primary); outline-offset:2px; }
 .choices .portrait { border-radius:26%; width:100%; }
 .choices button > span:nth-child(2) { position:absolute; bottom:-2px; right:-2px; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; color:white; background:var(--accent-primary); border:2px solid white; }
-.bill-option { display:flex; align-items:center; gap:8px; min-height:65px; border-top:1px solid var(--border-subtle); }
-.bill-option input.input-field { width:35%; }
-.bill-option label { flex:1; cursor:pointer; }
-.bill-option small { font-weight:450; }
 .review button { width:100%; justify-content:space-between; font-size:16px; font-weight:650; text-align:left; }
 .review > div { margin-bottom:9px; font-size:14px; }
 .review p { margin:0 0 14px; }
@@ -468,13 +474,11 @@ input::placeholder,textarea::placeholder { color: #817994; }
 .sheet:has(.wizard-actions) { scroll-padding-bottom:100px; }
 .wizard-actions .btn-primary { flex:1; }
 .wizard [role=alert] { margin-top:12px; }
-@keyframes spin { to { transform:rotate(360deg); } }
 @keyframes rise { from { opacity:0; transform:translateY(18px) scale(.98); } }
 @keyframes stepIn { from { opacity:.1; transform:translateX(9px); } }
 @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
 @keyframes shimmer { to { background-position:-200% 0; } }
 .animate-fade-in { animation:fadeIn .24s ease; }
-.animate-slide-up { animation:rise .26s ease-out; }
 .skeleton { background:linear-gradient(100deg,#ffffff70 20%,white 45%,#ffffff70 75%); background-size:200% 100%; border-radius:30px; animation:shimmer 1.4s linear infinite; }
 .skeleton-block { aspect-ratio:.71; }
 .skeleton-title { width:170px; height:44px; margin-bottom:35px; }
@@ -562,14 +566,11 @@ input::placeholder,textarea::placeholder { color: #817994; }
   .home-title { display:grid; margin:28px 0 0; gap:17px; }
   .home-title .row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
   .groups-grid,.groups-grid:has(> :nth-child(2):last-child) { grid-template-columns:1fr; }
-  .glass { padding:18px !important; max-height:92dvh !important; }
   .sheet form > div { min-width:0; }
   .member-line { gap:7px; padding:12px; }
   .member-line .avatar { width:32px; }
   .member-line .btn-secondary { padding:8px 10px; }
   .member-line small { font-size:12px; }
-  .manage-bills form > div:has(input[type=date]) { align-items:end; }
-  .manage-bills form > div:has(input[type=date]) label { font-size:12px !important; }
   .pending { margin-top:12px; }
   .spending-heading { gap:4px; }
   .spending-heading h2 { font-size:17px; }
@@ -932,8 +933,6 @@ input::placeholder,textarea::placeholder { color: #817994; }
 .bill-summary progress::-webkit-progress-value { background:var(--accent-success); border-radius:6px; }
 .bill-summary progress::-moz-progress-bar { background:var(--accent-success); }
 .bill-rows .bill-row { background:#ffffffcf; border-radius:24px; }
-.bill-preset summary { color:var(--accent-primary-light); cursor:pointer; padding:10px 0; font-size:14px; }
-.bill-preset p,.bill-preset > div { margin-bottom:14px; }
 .expense-entry .segments { background:#ffffff91; padding:4px; }
 .expense-entry .segments button[aria-pressed=true] { color:white; background:var(--accent-primary); }
 .expense-entry .payment-note { font-size:13px; margin-top:9px; }

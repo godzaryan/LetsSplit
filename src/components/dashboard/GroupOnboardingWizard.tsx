@@ -5,18 +5,13 @@ import { useState, useRef } from 'react';
 import { useProgressRouter } from '@/components/ui/GlobalLoader';
 import { Check, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import BillAmountFields from '../group/BillAmountFields';
+import { initialRent, priceForBill } from '@/lib/bills';
 import { money, symbolFor } from '@/lib/display';
 import { Face, FacePicker, portraitCount, rememberPortrait } from '../ui/Faces';
 import Sheet from '../ui/Sheet';
 
-const steps = ['Name your group', 'Who’s splitting?', 'Regular bills', 'Review your group'];
-const bills = [
-  { name: 'Rent', cycle: 'monthly' },
-  { name: 'Security Deposit', cycle: 'one-time' },
-  { name: 'Electricity Bill', cycle: 'monthly', variable: true },
-  { name: 'Water Bill', cycle: 'monthly', variable: true },
-  { name: 'WiFi Bill', cycle: 'monthly' },
-];
+const steps = ['Name your group', 'Who’s splitting?', 'Monthly rent', 'Review your group'];
 type Person = { name: string; face: number };
 
 export default function GroupOnboardingWizard({ onClose }: { onClose: () => void }) {
@@ -26,7 +21,8 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
   const [currency, setCurrency] = useState('INR');
   const [people, setPeople] = useState<Person[]>([{ name: '', face: 0 }]);
   const [index, setIndex] = useState(0);
-  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [includeRent, setIncludeRent] = useState(true);
+  const [rent, setRent] = useState(() => priceForBill(0));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState('Creating group…');
@@ -38,7 +34,6 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
   const person = people[index];
   const roster = people.filter(p => p.name.trim());
   const duplicate = new Set(roster.map(p => p.name.trim().toLowerCase())).size !== roster.length;
-  const enabled = bills.filter(b => b.name in amounts);
   const symbol = symbolFor(currency);
 
   function updatePerson(change: Partial<Person>) {
@@ -56,7 +51,7 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
 
   function close() {
     if (busy) return;
-    if (!incomplete && (name.trim() || roster.length || enabled.length)) setDiscard(true);
+    if (!incomplete && (name.trim() || roster.length || rent.amount)) setDiscard(true);
     else onClose();
   }
 
@@ -76,6 +71,7 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
     let peopleSaved = false;
     let portraitsSaved = true;
     try {
+      const bill = includeRent ? initialRent(rent) : null;
       const supabase = createClient();
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Open your workspace again to finish setup.');
@@ -108,15 +104,11 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
       }
       peopleSaved = true;
 
-      if (enabled.length) {
-        setStage('Saving bills…');
-        const today = new Date();
-        const month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-        const { error: billError } = await supabase.from('recurring_expenses').insert(enabled.map(b => ({
-          group_id: created, name: b.name, cycle: b.cycle, amount: b.variable ? 0 : Number(amounts[b.name]),
-          start_date: month + (b.cycle === 'monthly' ? '-01' : '-' + String(today.getDate()).padStart(2, '0')),
-          created_by: owner.id,
-        })));
+      if (bill) {
+        setStage('Saving rent…');
+        const { error: billError } = await supabase.from('recurring_expenses').insert({
+          ...bill, group_id: created, created_by: owner.id,
+        });
         if (billError) throw billError;
       }
       if (!portraitsSaved) {
@@ -191,21 +183,12 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
             <small>Portrait choices are saved on this browser.</small>
           </>}
           {step === 2 && <>
-            <p>Optional. Pick bills to track. You can add or change these later.</p>
-            <div>{bills.map(bill => <div className="bill-option" key={bill.name}>
-              <label className="row">
-                <input type="checkbox" checked={bill.name in amounts} onChange={e => {
-                  const next = {...amounts};
-                  if (e.target.checked) next[bill.name] = '';
-                  else delete next[bill.name];
-                  setAmounts(next);
-                }} />
-                <span>{bill.name}<small>{bill.cycle === 'monthly' ? 'Monthly' : 'One time'}{bill.variable ? ' · Enter amount when paid' : ''}</small></span>
-              </label>
-              {bill.name in amounts && !bill.variable && <input type="number" className="input-field" inputMode="decimal" min="0.01" step="0.01"
-                aria-label={bill.name + ' amount'} required placeholder={symbol + ' 0.00'} value={amounts[bill.name]}
-                onChange={e => setAmounts({...amounts, [bill.name]: e.target.value})} />}
-            </div>)}</div>
+            <label className="row rent-choice">
+              <input type="checkbox" checked={includeRent} onChange={e => setIncludeRent(e.target.checked)} />
+              Rent
+            </label>
+            {includeRent && <BillAmountFields price={rent} onChange={setRent} symbol={symbol} label="Rent amount" />}
+            <p>You can edit rent or add other bills later in Bills.</p>
           </>}
           {step === 3 && <>
             <div className="review">
@@ -213,8 +196,10 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
               <button type="button" disabled={busy || !!incomplete} onClick={() => move(1)}>People ({roster.length})<ChevronRight size={17} /></button>
               {roster.map(p => <div key={p.name} className="row"><Face index={p.face} />{p.name}</div>)}
               {!roster.length && <p>Add people later from your group.</p>}
-              <button type="button" disabled={busy || !!incomplete} onClick={() => move(2)}>Bills ({enabled.length})<ChevronRight size={17} /></button>
-              {enabled.map(b => <div key={b.name} className="between">{b.name}<strong>{b.variable ? 'Variable' : money(symbol, Number(amounts[b.name]))}</strong></div>)}
+              <button type="button" disabled={busy || !!incomplete} onClick={() => move(2)}>
+                {includeRent ? 'Monthly rent' : 'No bills'}<ChevronRight size={17} />
+              </button>
+              {includeRent && <div className="between">Rent<strong>{rent.variable ? 'Variable' : money(symbol, Number(rent.amount))}</strong></div>}
             </div>
           </>}
         </div>

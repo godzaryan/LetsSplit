@@ -1,5 +1,6 @@
 'use client';
 
+import { errorMessage } from '@/lib/display';
 import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
 import { useProgressRouter } from '@/components/ui/GlobalLoader';
@@ -34,8 +35,8 @@ export default function JoinGroupModal({ onClose }: { onClose: () => void }) {
       setSuccess(true);
       router.refresh();
       
-    } catch (err: any) {
-      setError(err.message || 'Failed to join group');
+    } catch (err) {
+      setError(errorMessage(err, 'Couldn’t send your request to join this group.'));
       setLoading(false);
     }
   };

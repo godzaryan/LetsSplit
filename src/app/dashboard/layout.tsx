@@ -18,20 +18,21 @@ export default async function DashboardLayout({
 
   const [{ data: memberships }, { data: profile }] = await Promise.all([
     supabase.from('group_members')
-      .select('id,group_id,role,status,groups(id,name,icon_url,currency)')
+      .select('group_id,role,status,groups(name,currency)')
       .eq('user_id', user.id).eq('is_ghost', false),
     supabase.from('users').select('id,display_name,email,avatar_url,upi_id,updated_at').eq('id', user.id).single(),
   ]);
 
-  const groups = memberships?.map((m: any) => ({
-    id: m.group_id,
-    name: m.groups?.name || 'Pending group',
-    icon_url: m.groups?.icon_url,
-    currency: m.groups?.currency,
-    role: m.role,
-    status: m.status,
-    memberId: m.id,
-  })) || [];
+  const groups = memberships?.map(m => {
+    const group = Array.isArray(m.groups) ? m.groups[0] : m.groups;
+    return {
+      id: m.group_id,
+      name: group?.name || 'Pending group',
+      currency: group?.currency,
+      role: m.role,
+      status: m.status,
+    };
+  }) ?? [];
 
   return (
     <DashboardShell key={user.id} user={profile} groups={groups}>

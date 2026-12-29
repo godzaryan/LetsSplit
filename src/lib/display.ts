@@ -8,7 +8,7 @@ export function symbolFor(currency: string) {
   return ({ INR: '₹', USD: '$', EUR: '€', GBP: '£' } as Record<string,string>)[currency] ?? currency + ' ';
 }
 
-// Keep historical ledger rows and labels. Retire only the old tracking templates.
-export function isTrackingTemplate(name: string) {
-  return /^(maid|cylinder)$/i.test(name.trim());
+export function errorMessage(error: unknown, fallback: string) {
+  return error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' && error.message
+    ? error.message : fallback;
 }

@@ -1,38 +1,31 @@
-For guest authentication setup, existing-user continuity checks and rollout instructions, see the [authentication runbook](supabase/GUEST_AUTH.md).
+# LetsSplit
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+LetsSplit is a Next.js app for sharing expenses and tracking bills with a group. Supabase stores accounts, memberships, the ledger and receipt files.
 
-## Getting Started
+## Run locally
 
-First, run the development server:
+Use Node.js 24 and npm. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` for a separate development project with the LetsSplit schema. Leave `LETSSPLIT_GUEST_CREATION_ENABLED` off until the checks in the [authentication runbook](supabase/GUEST_AUTH.md) pass. The runbook covers Turnstile, recovery and existing sessions.
 
-```bash
+```sh
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [localhost:3000](http://localhost:3000). For testing, use sample groups and receipts. Files in `supabase/` include historical patches that can overlap. Check the existing schema before applying any SQL.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## How bills work
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- New groups start with one monthly Rent bill unless the creator deselects it. Existing groups keep their own bills.
+- In **Bills → Manage bills**, the owner can change a bill’s name, type, amount and schedule. A variable bill stores zero as its scheduled amount. Each recorded payment has a positive amount.
+- The bill calendar uses the billing month. The spending report uses the payment date. A payment counts once in group spending and appears in Bills. Settlements only affect balances.
+- Payments reference bill IDs. Splits, payers and settlements reference membership IDs. Keep these separate from account IDs and display names.
 
-## Learn More
+## Checks
 
-To learn more about Next.js, take a look at the following resources:
+```sh
+npm test
+npm run lint
+npm run build
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The Node tests cover bill setup, monthly status, split presets, spending and balances without connecting to Supabase. The SQL tests require a separate test database.

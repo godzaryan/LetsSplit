@@ -7,8 +7,8 @@ Thank you for your interest in contributing to LetsSplit! To ensure a smooth pro
 1. **Fork the Repository**: Click the "Fork" button at the top right of this page to create a copy of the repository in your own account.
 2. **Clone your Fork**: `git clone https://github.com/your-username/LetsSplit.git`
 3. **Set Up the Environment**: 
-   - Run `npm install` to install dependencies.
-   - Copy `.env.example` to `.env` or `.env.local` and fill in your Supabase credentials.
+   - Run `npm ci` to install the locked dependencies.
+   - Follow the [local setup instructions](README.md#run-locally) to configure a test Supabase project.
 4. **Create a Branch**: Create a new branch for your feature or bug fix: `git checkout -b feature/your-feature-name`
 5. **Make your Changes**: Write your code. Make sure to test your changes locally.
 6. **Commit and Push**:

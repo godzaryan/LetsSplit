@@ -26,29 +26,3 @@ export async function uploadReceipt(
 
   return data.path;
 }
-
-/**
- * Get a signed URL for a receipt
- */
-export async function getReceiptUrl(path: string): Promise<string> {
-  const supabase = createClient();
-
-  const { data } = await supabase.storage
-    .from('receipts')
-    .createSignedUrl(path, 3600);
-
-  return data?.signedUrl || '';
-}
-
-/**
- * Delete a receipt from storage
- */
-export async function deleteReceipt(path: string): Promise<void> {
-  const supabase = createClient();
-
-  const { error } = await supabase.storage
-    .from('receipts')
-    .remove([path]);
-
-  if (error) throw error;
-}

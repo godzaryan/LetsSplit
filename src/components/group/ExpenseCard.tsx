@@ -1,20 +1,21 @@
 'use client';
 
 import { useState } from 'react';
+import type { Expense, Group, RosterMember } from '@/lib/ledger';
 import { money } from '@/lib/display';
 import { Face } from '../ui/Faces';
 import { Paperclip, Pencil, Trash2, ChevronRight } from 'lucide-react';
 import { BasketIcon, PowerIcon, HouseIcon, DiningIcon, ReceiptIcon, TravelIcon } from '../ui/Icons';
 
 interface ExpenseCardProps {
-  expense: any;
-  group?: any;
-  members: any[];
+  expense: Expense;
+  group: Group;
+  members: RosterMember[];
   currencySymbol: string;
   getMemberName: (id: string) => string;
   currentMemberId: string;
   currentRole: string;
-  onEdit?: (expense: any) => void;
+  onEdit?: (expense: Expense) => void;
   onDelete?: (expenseId: string) => void;
   viewMode?: 'comfortable' | 'compact';
 }
@@ -40,10 +41,8 @@ export default function ExpenseCard({
   if (payers.length === 1) {
     payerDisplay = getMemberName(payers[0].member_id);
   } else if (payers.length === 2) {
-    // Two names usually fit well enough and are nice to see
     payerDisplay = `${getMemberName(payers[0].member_id)} & ${getMemberName(payers[1].member_id)}`;
   } else if (payers.length > 2) {
-    // 3 or more gets truncated
     payerDisplay = `${getMemberName(payers[0].member_id)} + ${payers.length - 1} others`;
   }
 
@@ -55,7 +54,7 @@ export default function ExpenseCard({
     itemized: 'Itemized',
   };
 
-  const isPayer = payers.some((p: any) => p.member_id === currentMemberId);
+  const isPayer = payers.some(p => p.member_id === currentMemberId);
   const canModify = 
     group?.allow_any_member_to_edit_expenses ||
     currentRole === 'owner' || 
@@ -84,12 +83,12 @@ export default function ExpenseCard({
     </button>
     {expanded && <div className="entry-details">
       <div><h3>Paid by</h3>
-        {payers.map((p: {member_id: string; amount_paid: number}) => <div className="between" key={p.member_id}>
+        {payers.map(p => <div className="between" key={p.member_id}>
           {person(p.member_id)}<b>{money(currencySymbol, Number(p.amount_paid))}</b>
         </div>)}
       </div>
       <div><h3>{splitTypeLabels[expense.split_type] || expense.split_type} split</h3>
-        {splits.map((s: {member_id: string; amount_owed: number; percentage?: number; shares?: number}) => <div className="between" key={s.member_id}>
+        {splits.map(s => <div className="between" key={s.member_id}>
           {person(s.member_id)}<b>
             {expense.split_type === 'percentage' && `${s.percentage}% · `}
             {expense.split_type === 'shares' && `${s.shares} shares · `}

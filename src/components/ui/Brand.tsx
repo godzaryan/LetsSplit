@@ -1,5 +1,5 @@
 /** The mark is drawn at favicon scale, with a gap wide enough to keep the two halves distinct. */
-export function SplitMark({ size = 36, moving = false }: { size?: number; moving?: boolean }) {
+function SplitMark({ size = 36, moving = false }: { size?: number; moving?: boolean }) {
   return <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width={size} height={size}
     aria-hidden="true" className={moving ? 'split-mark moving' : 'split-mark'}>
     <g className="smile-top">

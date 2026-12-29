@@ -6,40 +6,29 @@ import { useState, useRef } from 'react';
 import { uploadReceipt } from '@/lib/receipts';
 import { Check, ChevronDown, ChevronRight, Paperclip, X } from 'lucide-react';
 import { CalendarIcon, ReceiptIcon } from '../ui/Icons';
-import { PayerPicker, SplitPicker, previewSplit, type Split, type Person } from './ExpensePeople';
+import { PayerPicker, SplitPicker, pickerPeople } from './ExpensePeople';
+import { previewSplit, splitFromRows, type Split } from '@/lib/splits';
+import type { Expense, RosterMember } from '@/lib/ledger';
 import { Face } from '../ui/Faces';
 import Sheet from '../ui/Sheet';
-import { money } from '@/lib/display';
-import { billForMonth, cents, monthKey, PAID_IN_FULL, PARTIAL_PAYMENT, type Bill } from '@/lib/bills';
+import { money, errorMessage } from '@/lib/display';
+import { billForMonth, cents, localDate, monthKey, PAID_IN_FULL, PARTIAL_PAYMENT, type Bill } from '@/lib/bills';
 
 interface AddExpenseModalProps {
   groupId: string;
-  members: any[];
+  members: RosterMember[];
   currency: string;
   currencySymbol: string;
   currentMemberId: string;
-  initialData?: any;
+  initialData?: Expense | null;
   groupLabels: string[];
-  recurringTemplate?: Bill & { split_type?: Split['splitType']; recurring_expense_splits?: SavedShare[] };
+  recurringTemplate?: Bill;
   paidAlready?: number;
   paidCycles?: string[];
   cycleDateStr?: string;
   linkedBillName?: string;
-  onClose: () => void;
+  onClose: (refresh: boolean) => void;
   onSaved: (message: string) => void;
-}
-
-type SavedShare = { member_id: string; amount_owed: number; percentage: number; shares: number };
-function splitFromRows(people: Person[], splitType: Split['splitType'], rows: SavedShare[]): Split {
-  const saved = (field: 'amount_owed' | 'percentage' | 'shares') =>
-    Object.fromEntries(rows.map(row => [row.member_id, String(row[field])]));
-  return {
-    splitType,
-    selectedMembers: new Set(rows.length ? rows.map(row => row.member_id) : people.map(person => person.id)),
-    exactAmounts: splitType === 'exact' ? saved('amount_owed') : {},
-    percentages: splitType === 'percentage' ? saved('percentage') : {},
-    shareValues: splitType === 'shares' ? saved('shares') : {},
-  };
 }
 
 function monthName(date: string) {
@@ -69,7 +58,7 @@ export default function AddExpenseModal({
   onSaved,
 }: AddExpenseModalProps) {
   const todayDate = new Date();
-  const today = `${monthKey(todayDate)}-${String(todayDate.getDate()).padStart(2, '0')}`;
+  const today = localDate(todayDate);
   const billPayment = !!(recurringTemplate || initialData?.recurring_expense_id);
   const [partial, setPartial] = useState(false);
   const [description, setDescription] = useState<string>(recurringTemplate?.name || initialData?.description || '');
@@ -80,6 +69,7 @@ export default function AddExpenseModal({
   const [moreLabels, setMoreLabels] = useState(false);
   const [saving, setSaving] = useState('');
   const loading = !!saving;
+  const attemptedSave = useRef(false);
   const [error, setError] = useState('');
 
   const [monthsPrepaid, setMonthsPrepaid] = useState(1);
@@ -96,18 +86,13 @@ export default function AddExpenseModal({
   const [payers, setPayers] = useState<Record<string, string>>(() => {
     if (initialData?.expense_payers?.length) {
       const p: Record<string, string> = {};
-      initialData.expense_payers.forEach((payer: any) => p[payer.member_id] = String(payer.amount_paid));
+      for (const payer of initialData.expense_payers) p[payer.member_id] = String(payer.amount_paid);
       return p;
     }
     return { '': remaining ? String(remaining) : '' };
   });
 
-  const people: Person[] = members.map(member => ({
-    id: member.id,
-    name: member.roster_name || member.users?.display_name || 'Unknown',
-    faceIndex: member.faceIndex,
-    faceKey: member.faceKey,
-  }));
+  const people = pickerPeople(members);
 
   // New payments default to everyone even if a bill has an optional custom preset.
   const [split, setSplit] = useState<Split>(() =>
@@ -164,6 +149,8 @@ export default function AddExpenseModal({
       setError('Choose Paid in full or enter less than the remaining amount.');
       return;
     }
+    // Refresh on close after a save attempt, including a stale bill or a partial write.
+    attemptedSave.current = true;
     setSaving(billPayment ? 'Saving payment…' : 'Saving expense…');
     setError('');
 
@@ -186,10 +173,10 @@ export default function AddExpenseModal({
       }
 
       for (let i = 0; i < loopCount; i++) {
-        let expenseId = initialData?.id;
+        let expenseId: string;
 
         if (initialData) {
-          // Update existing expense
+          expenseId = initialData.id;
           const { error: expError } = await supabase
             .from('expenses')
             .update({
@@ -252,14 +239,13 @@ export default function AddExpenseModal({
         const splitRows = Object.entries(splitPreview)
           .filter(([, v]) => v > 0)
           .map(([memberId, amount]) => {
-            const baseRow: any = {
+            return {
               expense_id: expenseId,
               member_id: memberId,
               amount_owed: amount,
+              percentage: splitType === 'percentage' ? Number(percentages[memberId] || 0) : undefined,
+              shares: splitType === 'shares' ? Number(shareValues[memberId] || 1) : undefined,
             };
-            if (splitType === 'percentage') baseRow.percentage = parseFloat(percentages[memberId] || '0');
-            if (splitType === 'shares') baseRow.shares = parseInt(shareValues[memberId] || '1');
-            return baseRow;
           });
 
         if (splitRows.length > 0) {
@@ -288,9 +274,9 @@ export default function AddExpenseModal({
       const saved = initialData ? 'Changes saved' : !recurringTemplate ? 'Expense added'
         : `${recurringTemplate.name} · ${money(currencySymbol, cents(total * loopCount))} ${partial ? 'part payment' : 'paid'}`;
       onSaved(receiptFailed ? `${saved}. Receipt upload failed.` : saved);
-      onClose();
-    } catch (err: any) {
-      setError(err.message || 'Failed to add expense');
+      onClose(true);
+    } catch (err) {
+      setError(errorMessage(err, 'Could not save this payment or expense.'));
       setSaving('');
     }
   };
@@ -337,12 +323,12 @@ export default function AddExpenseModal({
   const submitLabel = initialData ? 'Save changes' : monthsPrepaid > 1 ? `Record ${monthsPrepaid} payments` : title;
 
   return <Sheet title={title} className="expense-form"
-    onClose={onClose} busy={loading}>
+    onClose={() => onClose(attemptedSave.current)} busy={loading}>
     <form onSubmit={handleSubmit} onInput={() => setError('')}>
       <fieldset disabled={loading} className="expense-fields">
         {recurringTemplate && cycleDateStr && <div className="payment-cycle between">
           <strong>{recurringTemplate.name}<small>{monthName(cycleDateStr)}</small></strong>
-          {months.length > 1 && !['one-time', 'yearly'].includes(recurringTemplate.cycle) &&
+          {months.length > 1 &&
             <label>Months to pay
               <select aria-label="Months to pay" value={monthsPrepaid} onChange={e => setMonthsPrepaid(Number(e.target.value))}>
                 {months.map(n => <option key={n} value={n}>{n}</option>)}

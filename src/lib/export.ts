@@ -1,13 +1,16 @@
+import type { Expense, RosterMember, Settlement } from './ledger';
+
 /**
  * Export group ledger to CSV format
  */
 export function exportToCSV(
-  expenses: any[],
-  settlements: any[],
-  members: any[],
+  expenses: Expense[],
+  settlements: Settlement[],
+  members: RosterMember[],
   groupName: string,
   currencySymbol: string,
-  getMemberName: (id: string) => string
+  getMemberName: (id: string) => string,
+  balances: Record<string, number>,
 ): void {
   const rows: string[][] = [];
 
@@ -21,13 +24,13 @@ export function exportToCSV(
   rows.push(['--- EXPENSES ---', '', '', '', '', '']);
   rows.push(['Date', 'Description', 'Amount', 'Paid By', 'Split Type', 'Split Details']);
 
-  expenses.forEach((expense: any) => {
+  expenses.forEach((expense) => {
     const payers = expense.expense_payers
-      ?.map((p: any) => `${getMemberName(p.member_id)} (${currencySymbol}${Number(p.amount_paid).toFixed(2)})`)
+      ?.map((p) => `${getMemberName(p.member_id)} (${currencySymbol}${Number(p.amount_paid).toFixed(2)})`)
       .join('; ') || 'Unknown';
 
     const splits = expense.expense_splits
-      ?.map((s: any) => `${getMemberName(s.member_id)}: ${currencySymbol}${Number(s.amount_owed).toFixed(2)}`)
+      ?.map((s) => `${getMemberName(s.member_id)}: ${currencySymbol}${Number(s.amount_owed).toFixed(2)}`)
       .join('; ') || '';
 
     rows.push([
@@ -46,7 +49,7 @@ export function exportToCSV(
   rows.push(['--- SETTLEMENTS ---', '', '', '', '', '']);
   rows.push(['Date', 'From', 'To', 'Amount', 'Note', '']);
 
-  settlements.forEach((s: any) => {
+  settlements.forEach((s) => {
     rows.push([
       new Date(s.settled_at).toLocaleDateString(),
       getMemberName(s.from_member),
@@ -63,24 +66,7 @@ export function exportToCSV(
   rows.push(['--- NET BALANCES ---', '', '', '', '', '']);
   rows.push(['Member', 'Net Balance', '', '', '', '']);
 
-  const balances: Record<string, number> = {};
-  members.forEach((m: any) => { balances[m.id] = 0; });
-
-  expenses.forEach((expense: any) => {
-    expense.expense_payers?.forEach((p: any) => {
-      if (balances[p.member_id] !== undefined) balances[p.member_id] += Number(p.amount_paid);
-    });
-    expense.expense_splits?.forEach((s: any) => {
-      if (balances[s.member_id] !== undefined) balances[s.member_id] -= Number(s.amount_owed);
-    });
-  });
-
-  settlements.forEach((s: any) => {
-    if (balances[s.from_member] !== undefined) balances[s.from_member] += Number(s.amount);
-    if (balances[s.to_member] !== undefined) balances[s.to_member] -= Number(s.amount);
-  });
-
-  members.forEach((m: any) => {
+  members.forEach((m) => {
     const bal = balances[m.id] || 0;
     const name = getMemberName(m.id);
     rows.push([

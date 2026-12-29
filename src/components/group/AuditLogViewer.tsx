@@ -4,13 +4,19 @@ import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { ReceiptIcon } from '../ui/Icons';
-import { FileText, Users, Settings, CalendarClock, Flame, Plus, Pencil, Trash2 } from 'lucide-react';
+import { FileText, Users, Settings, CalendarClock, Flame } from 'lucide-react';
 
 interface AuditLogViewerProps {
   groupId: string;
-  getMemberName: (memberId: string) => string;
   currencySymbol: string;
 }
+
+type AuditData = {
+  description?: string; total_amount?: number; name?: string; amount?: number;
+  labels?: string[]; allow_any_member_to_edit_expenses?: boolean;
+  monthly_salary?: number; is_active?: boolean;
+  date?: string; morning?: boolean; afternoon?: boolean; night?: boolean;
+};
 
 interface AuditEntry {
   id: string;
@@ -19,15 +25,14 @@ interface AuditEntry {
   entity_id: string | null;
   action: string;
   changed_by: string;
-  old_data: any;
-  new_data: any;
+  old_data: AuditData | null;
+  new_data: AuditData | null;
   created_at: string;
-  users?: { display_name: string; email: string };
+  users: { display_name: string | null; email: string | null } | null;
 }
 
 export default function AuditLogViewer({
   groupId,
-  getMemberName,
   currencySymbol,
 }: AuditLogViewerProps) {
   const [logs, setLogs] = useState<AuditEntry[]>([]);
@@ -68,16 +73,13 @@ export default function AuditLogViewer({
         `)
         .eq('group_id', groupId)
         .order('created_at', { ascending: false })
-        .range(offset, offset + PAGE_SIZE - 1);
+        .range(offset, offset + PAGE_SIZE - 1)
+        .overrideTypes<AuditEntry[], { merge: false }>();
 
       if (error) throw error;
 
       if (data) {
-        if (offset === 0) {
-          setLogs(data as any);
-        } else {
-          setLogs(prev => [...prev, ...(data as any)]);
-        }
+        setLogs(prev => offset === 0 ? data : [...prev, ...data]);
         setHasMore(data.length === PAGE_SIZE);
       }
     } catch {
@@ -111,7 +113,7 @@ export default function AuditLogViewer({
   }, [failed, loading, loadingMore, hasMore, logs.length, fetchLogs]);
 
   const getChangedByName = (log: AuditEntry) => {
-    const u = log.users as any;
+    const u = log.users;
     return u?.display_name || u?.email?.split('@')[0] || 'System';
   };
 
@@ -127,7 +129,6 @@ export default function AuditLogViewer({
     return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   };
 
-  // Icon mapping based on entity type
   const getEntityIcon = (type: string) => {
     switch (type) {
       case 'group_settings': return <Settings size={14} />;
@@ -139,14 +140,12 @@ export default function AuditLogViewer({
     }
   };
 
-  // Color mapping based on action
   const getActionColor = (action: string) => {
     if (action === 'created') return 'var(--accent-success)';
     if (action === 'deleted') return 'var(--accent-danger)';
     return 'var(--accent-warning)';
   };
 
-  // Parse log message details based on entity type
   const renderLogDetails = (log: AuditEntry) => {
     const type = log.entity_type || 'expense';
     const action = log.action;
@@ -158,7 +157,7 @@ export default function AuditLogViewer({
       return (
         <>
           <p style={{ fontSize: '13px', fontWeight: 500, wordBreak: 'break-word' }}>
-            <span style={{ fontWeight: 700 }}>{getChangedByName(log)}</span> {action} expense <span style={{ color: 'var(--text-secondary)' }}>"{description}"</span>
+            <span style={{ fontWeight: 700 }}>{getChangedByName(log)}</span> {action} expense <span style={{ color: 'var(--text-secondary)' }}>“{description}”</span>
           </p>
           {action === 'updated' && (
             <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)' }}>
@@ -166,7 +165,7 @@ export default function AuditLogViewer({
                 <p>Amount: {currencySymbol}{Number(oldD.total_amount).toFixed(2)} → {currencySymbol}{Number(newD.total_amount).toFixed(2)}</p>
               )}
               {oldD.description !== newD.description && (
-                <p>Description: "{oldD.description}" → "{newD.description}"</p>
+                <p>Description changed from “{oldD.description}” to “{newD.description}”</p>
               )}
             </div>
           )}
@@ -197,7 +196,7 @@ export default function AuditLogViewer({
       return (
         <>
           <p style={{ fontSize: '13px', fontWeight: 500 }}>
-            <span style={{ fontWeight: 700 }}>{getChangedByName(log)}</span> {action} Maid details for <span style={{ color: 'var(--text-secondary)' }}>"{name}"</span>
+            <span style={{ fontWeight: 700 }}>{getChangedByName(log)}</span> {action} Maid details for <span style={{ color: 'var(--text-secondary)' }}>“{name}”</span>
           </p>
           {action === 'updated' && (
             <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)' }}>
@@ -218,7 +217,7 @@ export default function AuditLogViewer({
       return (
         <>
           <p style={{ fontSize: '13px', fontWeight: 500 }}>
-            <span style={{ fontWeight: 700 }}>{getChangedByName(log)}</span> {action} Scheduled Expense <span style={{ color: 'var(--text-secondary)' }}>"{name}"</span>
+            <span style={{ fontWeight: 700 }}>{getChangedByName(log)}</span> {action} Scheduled Expense <span style={{ color: 'var(--text-secondary)' }}>“{name}”</span>
           </p>
           {action === 'updated' && (
             <div style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-muted)' }}>

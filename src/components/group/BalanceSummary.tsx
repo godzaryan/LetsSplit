@@ -1,11 +1,11 @@
 'use client';
 
 import { money } from '@/lib/display';
-import AnimatedIcon from '../ui/AnimatedIcon';
+import type { RosterMember } from '@/lib/ledger';
 import { CheckCircle2 } from 'lucide-react';
 
 interface BalanceSummaryProps {
-  members: any[];
+  members: RosterMember[];
   netBalances: Record<string, number>;
   simplifiedDebts: { from: string; to: string; amount: number }[];
   currencySymbol: string;
@@ -64,7 +64,7 @@ export default function BalanceSummary({
             border: '1px solid rgba(0, 204, 102, 0.15)',
           }}>
             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '12px', color: 'var(--accent-success)' }}>
-              <AnimatedIcon animationType="hover-bounce"><CheckCircle2 size={36} color="currentColor" /></AnimatedIcon>
+              <span className="icon-motion"><CheckCircle2 size={36} color="currentColor" /></span>
             </div>
             <p style={{ fontWeight: 700, color: 'var(--accent-success)', fontSize: '15px' }}>All settled up!</p>
             <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
@@ -164,7 +164,7 @@ export default function BalanceSummary({
           Individual Balances
         </h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          {sortedMembers.map((member: any) => {
+          {sortedMembers.map(member => {
             const balance = netBalances[member.id] || 0;
             const barWidth = (Math.abs(balance) / maxAbsBalance) * 100;
             const isPositive = balance > 0.01;

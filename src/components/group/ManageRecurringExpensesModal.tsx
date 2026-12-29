@@ -1,375 +1,175 @@
 'use client';
 
-import { Busy } from '../ui/Brand';
-import { createClient } from '@/lib/supabase/client';
 import { useState } from 'react';
-import { CalendarIcon } from '../ui/Icons';
-import { X, Settings, Trash2 } from 'lucide-react';
+import { ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { billAmount, localDate, priceForBill, type Bill } from '@/lib/bills';
+import { errorMessage, money } from '@/lib/display';
+import type { RosterMember } from '@/lib/ledger';
+import { presetRows, splitFromRows, type Split } from '@/lib/splits';
+import { Busy } from '../ui/Brand';
 import Sheet from '../ui/Sheet';
-import { money, isTrackingTemplate } from '@/lib/display';
+import { CalendarIcon } from '../ui/Icons';
+import BillAmountFields from './BillAmountFields';
+import { pickerPeople, SplitPicker } from './ExpensePeople';
 
-interface ManageRecurringExpensesModalProps {
-  group: any;
-  members: any[];
+interface Props {
+  groupId: string;
+  members: RosterMember[];
   currencySymbol: string;
   currentMemberId: string;
-  recurringExpenses: any[];
-  onClose: () => void;
+  recurringExpenses: Bill[];
+  onClose: (changed?: boolean) => void;
 }
 
-type SplitType = 'equal' | 'exact' | 'percentage' | 'shares';
-const DEFAULT_EXPENSES = ['Rent', 'Water', 'Wifi', 'Electricity Bill'];
+const cycles = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly', 'one-time': 'One-time' };
 
-export default function ManageRecurringExpensesModal({
-  group,
-  members,
-  currencySymbol,
-  currentMemberId,
-  recurringExpenses,
-  onClose
-}: ManageRecurringExpensesModalProps) {
-  const [view, setView] = useState<'list' | 'form'>('list');
-  const [working, setWorking] = useState('');
-  const loading = !!working;
+export default function ManageRecurringExpensesModal(props: Props) {
+  const { recurringExpenses, currencySymbol, onClose } = props;
+  const [editing, setEditing] = useState<Bill | 'new' | null>(null);
+  const [removing, setRemoving] = useState<Bill | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  // Form State
-  const [editId, setEditId] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const [amount, setAmount] = useState('');
-  const [cycle, setCycle] = useState('monthly');
-  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
-  const [endDate, setEndDate] = useState('');
-  
-  // Split State (Simplified: Just who is involved and how they split)
-  const [splitType, setSplitType] = useState<SplitType>('equal');
-  const [selectedMembers, setSelectedMembers] = useState<Set<string>>(new Set(members.filter(m => m.roster_state !== 'archived').map((m: any) => m.id)));
-  const [exactAmounts, setExactAmounts] = useState<Record<string, string>>({});
-  const [percentages, setPercentages] = useState<Record<string, string>>({});
-  const [shareValues, setShareValues] = useState<Record<string, string>>({});
-
-  const supabase = createClient();
-
-  // Find unconfigured defaults
-  const removedDefaults = group.removed_defaults || [];
-  const configuredNames = new Set(recurringExpenses.map(r => r.name.toLowerCase()));
-  const unconfiguredDefaults = DEFAULT_EXPENSES.filter(
-    def => !configuredNames.has(def.toLowerCase()) && !removedDefaults.includes(def)
-  );
-
-  const getMemberName = (memberId: string) => {
-    const member = members.find((m: any) => m.id === memberId);
-    if (!member) return 'Unknown';
-    if (member.roster_name) return member.roster_name;
-    return member.users?.display_name || 'Unknown';
-  };
-
-  const resetForm = (presetName: string = '') => {
-    setEditId(null);
-    setName(presetName);
-    setAmount('');
-    setCycle('monthly');
-    setStartDate(new Date().toISOString().split('T')[0]);
-    setEndDate('');
-    setSplitType('equal');
-    setSelectedMembers(new Set(members.filter(m => m.roster_state !== 'archived').map((m: any) => m.id)));
-    setExactAmounts({});
-    setPercentages({});
-    setShareValues({});
+  async function removeBill() {
+    if (!removing || busy) return;
+    setBusy(true);
     setError('');
-  };
+    const { error } = await createClient().from('recurring_expenses')
+      .update({ is_active: false }).eq('id', removing.id).eq('group_id', props.groupId).select('id').single();
+    if (!error) return onClose(true);
+    setError('Couldn’t remove the bill. Please try again.');
+    setBusy(false);
+  }
 
-  const handleEdit = (re: any) => {
-    setEditId(re.id);
-    setName(re.name);
-    setAmount(String(re.amount));
-    setCycle(re.cycle);
-    setStartDate(re.start_date);
-    setEndDate(re.end_date || '');
-    setSplitType(re.split_type as SplitType);
+  if (editing) return <BillEditor {...props} bill={editing === 'new' ? undefined : editing} back={() => setEditing(null)} />;
+  if (removing) return <Sheet title="Remove bill?" busy={busy} onClose={() => setRemoving(null)}>
+    <div className="stack">
+      <p>Stop scheduling <strong>{removing.name}</strong>? Payments you’ve already recorded will stay in Bills.</p>
+      {error && <p className="danger" role="alert">{error}</p>}
+      <button disabled={busy} className="btn-primary" onClick={removeBill}>
+        {busy ? <Busy>Removing…</Busy> : 'Remove bill'}
+      </button>
+      <button disabled={busy} className="btn-secondary" onClick={() => setRemoving(null)}>Cancel</button>
+    </div>
+  </Sheet>;
 
-    const s = new Set<string>();
-    const ex: Record<string, string> = {};
-    const pc: Record<string, string> = {};
-    const sh: Record<string, string> = {};
+  return <Sheet title="Manage bills" className="manage-bills" onClose={() => onClose()}>
+    <div className="stack">
+      {recurringExpenses.length === 0 && <p>No bills yet. Add one to start tracking payments.</p>}
+      {recurringExpenses.map(bill => <div className="bill-setting" key={bill.id}>
+        <span className="entry-icon"><CalendarIcon size={20} /></span>
+        <div><strong>{bill.name}</strong>
+          <small>{Number(bill.amount) === 0 ? 'Variable' : money(currencySymbol, Number(bill.amount))} · {bill.cycle}</small>
+        </div>
+        <button className="btn-secondary" aria-label={`Edit ${bill.name}`} onClick={() => setEditing(bill)}>Edit</button>
+        <button className="round danger" aria-label={`Remove ${bill.name}`}
+          onClick={() => { setRemoving(bill); setError(''); }}><Trash2 size={17} /></button>
+      </div>)}
+      <button className="btn-primary" onClick={() => setEditing('new')}><Plus size={18} />Add bill</button>
+    </div>
+  </Sheet>;
+}
 
-    re.recurring_expense_splits?.forEach((split: any) => {
-      s.add(split.member_id);
-      ex[split.member_id] = String(split.amount_owed);
-      pc[split.member_id] = String(split.percentage || 0);
-      sh[split.member_id] = String(split.shares || 1);
-    });
+function BillEditor({ bill, groupId, members, currencySymbol, currentMemberId, onClose, back }: Props & {
+  bill?: Bill; back: () => void;
+}) {
+  const [name, setName] = useState(bill?.name ?? '');
+  const [price, setPrice] = useState(() => priceForBill(bill?.amount));
+  const [cycle, setCycle] = useState(bill?.cycle ?? 'monthly');
+  const [start, setStart] = useState(() => bill?.start_date ?? localDate());
+  const [end, setEnd] = useState(bill?.end_date ?? '');
+  const [editingSplit, setEditingSplit] = useState(false);
+  const [preset, setPreset] = useState<Split | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [savedWithoutPreset, setSavedWithoutPreset] = useState(false);
+  const people = pickerPeople(members.filter(m => m.roster_state !== 'archived'));
+  const saved = bill?.recurring_expense_splits ?? [];
+  const splitType = preset?.splitType ?? bill?.split_type ?? 'equal';
 
-    setSelectedMembers(s);
-    setExactAmounts(ex);
-    setPercentages(pc);
-    setShareValues(sh);
-    setView('form');
-  };
-
-  const handleDeactivate = async (id: string) => {
-    if (loading) return;
-    setWorking('Removing bill…');
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    if (!name.trim()) return setError('Enter a bill name.');
+    if (end && end < start) return setError('The end date must be on or after the start date.');
+    setBusy(true);
     setError('');
+    let billSaved = false;
     try {
-      const { error } = await supabase.from('recurring_expenses').update({ is_active: false }).eq('id', id);
+      const amount = billAmount(price);
+      const fields = { name: name.trim(), amount, cycle, start_date: start, end_date: end || null, split_type: splitType };
+      const rows = preset && presetRows(people, amount, preset, saved);
+      const db = createClient();
+      const bills = db.from('recurring_expenses');
+      const change = bill
+        ? bills.update(fields).eq('group_id', groupId).eq('id', bill.id).eq('is_active', true)
+        : bills.insert({ ...fields, group_id: groupId, created_by: currentMemberId });
+      const { data, error } = await change.select('id').single();
       if (error) throw error;
-      onClose();
-    } catch {
-      setError('Could not update bills. Please try again.');
-    } finally {
-      setWorking('');
-    }
-  };
+      billSaved = true;
 
-  const handleRemoveDefault = async (defName: string) => {
-    if (loading) return;
-    setWorking('Hiding bill…');
-    setError('');
-    try {
-      const updatedDefaults = [...removedDefaults, defName];
-      const { error } = await supabase.from('groups').update({ removed_defaults: updatedDefaults }).eq('id', group.id);
-      if (error) throw error;
-      onClose();
-    } catch {
-      setError('Could not update bills. Please try again.');
-    } finally {
-      setWorking('');
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const isVariable = name.trim().toLowerCase() === 'electricity bill';
-    const totalNum = isVariable ? 0 : parseFloat(amount);
-    
-    if (!name.trim()) return;
-    if (isTrackingTemplate(name)) {
-      setError('This name is reserved for a retired tracker. Choose a different bill name.');
-      return;
-    }
-    if (!isVariable && (isNaN(totalNum) || totalNum <= 0)) {
-      setError('Please enter a valid amount greater than 0');
-      return;
-    }
-
-    if (loading) return;
-    setWorking('Saving bill…');
-    setError('');
-
-    try {
-      let reId = editId;
-
-      if (reId) {
-        // Update
-        const { error: updErr } = await supabase.from('recurring_expenses').update({
-          name: name.trim(), amount: totalNum, cycle,
-          start_date: startDate, end_date: endDate || null,
-          split_type: splitType
-        }).eq('id', reId);
-        if (updErr) throw updErr;
-
-        await supabase.from('recurring_expense_splits').delete().eq('recurring_expense_id', reId);
-      } else {
-        // Insert
-        const { data: inserted, error: insErr } = await supabase.from('recurring_expenses').insert({
-          group_id: group.id, name: name.trim(), amount: totalNum, cycle,
-          start_date: startDate, end_date: endDate || null,
-          split_type: splitType, created_by: currentMemberId
-        }).select().single();
-        if (insErr) throw insErr;
-        reId = inserted.id;
-      }
-
-      // Insert Splits (Shares)
-      const activeMembers = members.filter(m => selectedMembers.has(m.id));
-      const splitRows = activeMembers.map((m: any) => {
-        let owed = 0;
-        if (splitType === 'equal') owed = totalNum / activeMembers.length;
-        if (splitType === 'exact') owed = parseFloat(exactAmounts[m.id] || '0');
-        if (splitType === 'percentage') owed = totalNum * (parseFloat(percentages[m.id] || '0') / 100);
-        
-        let shares = 1;
-        if (splitType === 'shares') {
-          shares = parseInt(shareValues[m.id] || '1');
-          const totalShares = activeMembers.reduce((sum, mx) => sum + parseInt(shareValues[mx.id] || '1'), 0);
-          owed = totalNum * (shares / totalShares);
+      // A rename or price change must leave the saved split and all posted payments alone.
+      if (rows) {
+        const { error: splitError } = await db.from('recurring_expense_splits')
+          .upsert(rows.map(row => ({ ...row, recurring_expense_id: data.id })), { defaultToNull: false });
+        if (splitError) throw splitError;
+        const removed = saved.filter(s => !rows.some(row => row.id === s.id)).map(s => s.id);
+        if (removed.length) {
+          const { error: removeError } = await db.from('recurring_expense_splits')
+            .delete().eq('recurring_expense_id', data.id).in('id', removed);
+          if (removeError) throw removeError;
         }
-
-        return {
-          recurring_expense_id: reId,
-          member_id: m.id,
-          amount_owed: owed,
-          percentage: splitType === 'percentage' ? parseFloat(percentages[m.id] || '0') : null,
-          shares: splitType === 'shares' ? shares : null
-        };
-      });
-
-      if (splitRows.length > 0) {
-        const { error: sErr } = await supabase.from('recurring_expense_splits').insert(splitRows);
-        if (sErr) throw sErr;
       }
-
-      onClose();
-    } catch (err: any) {
-      setError(err.message || 'Failed to save scheduled expense');
-      setWorking('');
+      onClose(true);
+    } catch (err) {
+      if (billSaved) setSavedWithoutPreset(true);
+      else setError(errorMessage(err, 'Couldn’t save the bill. Please try again.'));
+      setBusy(false);
     }
-  };
+  }
 
-  return (
-    <Sheet title={view === 'list' ? 'Manage bills' : editId ? 'Edit bill' : 'New bill'}
-      className="manage-bills" busy={loading} onClose={view === 'form' ? () => { setError(''); setView('list'); } : onClose}>
-        {view === 'list' && (loading ? <Busy>{working}</Busy> : error && <p className="danger" role="alert">{error}</p>)}
-        {view === 'list' ? (
-          <div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
-              {/* Configured Items */}
-              {recurringExpenses.map(re => (
-                <div key={re.id} style={{
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  padding: '16px', background: 'var(--bg-hover)', borderRadius: '16px', border: '1px solid var(--border-active)'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'rgba(108, 92, 231, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-primary)' }}>
-                      <CalendarIcon size={20} />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--text-primary)', wordBreak: 'break-word' }}>{re.name}</div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        {Number(re.amount) === 0 ? 'Variable' : money(currencySymbol,Number(re.amount))} / {re.cycle}
-                      </div>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <button disabled={loading} onClick={() => handleEdit(re)} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px' }}>Edit</button>
-                    {re.name.toLowerCase() !== 'electricity bill' && (
-                      <button disabled={loading} aria-label={`Remove ${re.name}`} onClick={() => handleDeactivate(re.id)} className="btn-secondary" style={{ padding: '6px', color: 'var(--accent-danger)' }}><Trash2 size={16} /></button>
-                    )}
-                  </div>
-                </div>
-              ))}
+  if (savedWithoutPreset) return <Sheet title="Bill saved" onClose={() => onClose(true)}>
+    <div className="stack">
+      <p role="alert">We couldn’t finish saving the split. Edit this bill to check the preset before using it.</p>
+      <button className="btn-primary" onClick={() => onClose(true)}>Done</button>
+    </div>
+  </Sheet>;
 
-              {/* Unconfigured Defaults */}
-              {unconfiguredDefaults.map(def => (
-                <div key={def} style={{
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  padding: '16px', background: 'var(--bg-card)', borderRadius: '16px', border: '1px dashed var(--border-subtle)', opacity: 0.8
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
-                      <Settings size={20} />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: '15px', color: 'var(--text-secondary)' }}>{def}</div>
-                      <div style={{ fontSize: '12px', color: 'var(--accent-warning)' }}>Optional</div>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <button disabled={loading} onClick={() => { resetForm(def); setView('form'); }} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px' }}>Configure</button>
-                    <button disabled={loading} aria-label={`Hide ${def}`} onClick={() => handleRemoveDefault(def)} className="btn-secondary" style={{ padding: '6px', color: 'var(--text-muted)' }}><X size={16} /></button>
-                  </div>
-                </div>
-              ))}
+  if (editingSplit) {
+    const active = saved.filter(row => people.some(p => p.id === row.member_id));
+    return <SplitPicker people={people} symbol={currencySymbol} total={price.variable ? 0 : Number(price.amount)}
+      savingPreset split={preset ?? splitFromRows(people, splitType, active)}
+      onClose={() => setEditingSplit(false)}
+      onApply={value => { setPreset(value); setError(''); setEditingSplit(false); }} />;
+  }
 
-              {recurringExpenses.length === 0 && unconfiguredDefaults.length === 0 && (
-                <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '24px' }}>No scheduled expenses left.</p>
-              )}
-            </div>
-
-            <button disabled={loading} onClick={() => { resetForm(); setView('form'); }} className="btn-primary" style={{ width: '100%', padding: '12px', fontWeight: 600 }}>
-              + Add Custom Bill
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>Bill name</label>
-              <input type="text" className="input-field" value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. Rent" disabled={name.toLowerCase() === 'electricity bill'} />
-            </div>
-
-            <div style={{ display: 'flex', gap: '12px' }}>
-              {name.toLowerCase() !== 'electricity bill' && (
-                <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>Total amount ({currencySymbol})</label>
-                  <input type="number" className="input-field" value={amount} onChange={(e) => setAmount(e.target.value)} required min="0" step="0.01" placeholder="0.00" />
-                </div>
-              )}
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>Cycle</label>
-                <select className="input-field" value={cycle} onChange={(e) => setCycle(e.target.value)}>
-                  <option value="daily">Daily</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="monthly">Monthly</option>
-                  <option value="yearly">Yearly</option>
-                  <option value="one-time">One-time</option>
-                </select>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>Start date</label>
-                <input type="date" className="input-field" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
-              </div>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>End date (optional)</label>
-                <input type="date" className="input-field" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-              </div>
-            </div>
-
-            <details className="bill-preset">
-              <summary>Optional split preset</summary>
-              <p>Payments start with everyone sharing equally. Choose this preset from Split expense when needed.</p>
-              {/* Split Type */}
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '8px' }}>How is this bill split?</label>
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                  {(['equal', 'exact', 'percentage', 'shares'] as SplitType[]).map((type) => (
-                    <button key={type} type="button" onClick={() => setSplitType(type)} style={{
-                      flex: 1, padding: '8px', borderRadius: '8px',
-                      border: `1px solid ${splitType === type ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                      background: splitType === type ? 'rgba(108, 92, 231, 0.1)' : 'transparent',
-                      color: splitType === type ? 'var(--accent-primary-light)' : 'var(--text-muted)',
-                      fontSize: '12px', fontWeight: 600, cursor: 'pointer', textTransform: 'capitalize'
-                    }}>
-                      {type === 'percentage' ? '%' : type}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Involved Members */}
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '8px' }}>Who contributes to this bill?</label>
-                <div style={{ background: 'var(--bg-secondary)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-subtle)', maxHeight: '200px', overflowY: 'auto' }}>
-                  {members.filter(m => m.roster_state !== 'archived' || selectedMembers.has(m.id)).map(m => {
-                    const isSel = selectedMembers.has(m.id);
-                    return (
-                      <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px', opacity: isSel ? 1 : 0.5 }}>
-                        <input type="checkbox" checked={isSel} onChange={() => {
-                          const nxt = new Set(selectedMembers);
-                          if (nxt.has(m.id)) nxt.delete(m.id); else nxt.add(m.id);
-                          setSelectedMembers(nxt);
-                        }} style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }} />
-                        <span style={{ fontSize: '13px', flex: 1, color: 'var(--text-primary)' }}>{getMemberName(m.id)}</span>
-                        {isSel && splitType === 'exact' && <input type="number" className="input-field" placeholder="0.00" value={exactAmounts[m.id]||''} onChange={e => setExactAmounts({...exactAmounts, [m.id]: e.target.value})} style={{ width: '80px', padding: '4px 8px', fontSize: '12px' }} />}
-                        {isSel && splitType === 'percentage' && <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><input type="number" className="input-field" placeholder="0" value={percentages[m.id]||''} onChange={e => setPercentages({...percentages, [m.id]: e.target.value})} style={{ width: '60px', padding: '4px 8px', fontSize: '12px' }} /><span style={{fontSize:'12px', color:'var(--text-muted)'}}>%</span></div>}
-                        {isSel && splitType === 'shares' && <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><input type="number" className="input-field" value={shareValues[m.id]||'1'} onChange={e => setShareValues({...shareValues, [m.id]: e.target.value})} style={{ width: '50px', padding: '4px 8px', fontSize: '12px' }} /><span style={{fontSize:'12px', color:'var(--text-muted)'}}>sh</span></div>}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </details>
-
-            {error && <div style={{ color: 'var(--accent-danger)', fontSize: '13px', padding: '8px', background: 'rgba(255,0,0,0.1)', borderRadius: '8px' }}>{error}</div>}
-
-            <button type="submit" disabled={loading} className="btn-primary" style={{ padding: '12px', fontWeight: 600 }}>
-              {loading ? <Busy>{working}</Busy> : 'Save bill'}
-            </button>
-          </form>
-        )}
-    </Sheet>
-  );
+  return <Sheet title={bill ? 'Edit bill' : 'New bill'} className="manage-bills" busy={busy} onClose={back}>
+    <form onSubmit={save} onInput={() => setError('')}>
+      <fieldset disabled={busy} className="stack">
+        <label>Bill name
+          <input className="input-field" value={name} onChange={e => setName(e.target.value)} required placeholder="e.g. Rent" />
+        </label>
+        <BillAmountFields price={price} onChange={setPrice} symbol={currencySymbol} />
+        <div className="bill-cycle">
+          <label htmlFor="bill-cycle">Cycle</label>
+          <select id="bill-cycle" className="input-field" value={cycle} onChange={e => setCycle(e.target.value)}>
+            {Object.entries(cycles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+        <div className="bill-dates">
+          <label>Start date<input type="date" className="input-field" value={start} onChange={e => setStart(e.target.value)} required /></label>
+          <label>End date (optional)<input type="date" className="input-field" value={end} min={start} onChange={e => setEnd(e.target.value)} /></label>
+        </div>
+        {people.length > 0 && <div>
+          <button className="between bill-preset" type="button" onClick={() => setEditingSplit(true)}>
+            {preset || saved.length ? 'Edit split preset' : 'Optional split preset'}<ChevronRight size={17} />
+          </button>
+          <small>Payments start with an equal split. You can apply a preset when you pay.</small>
+        </div>}
+        {error && <p className="danger" role="alert">{error}</p>}
+        <button type="submit" className="btn-primary">{busy ? <Busy>Saving…</Busy> : 'Save bill'}</button>
+      </fieldset>
+    </form>
+  </Sheet>;
 }
