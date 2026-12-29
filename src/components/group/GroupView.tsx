@@ -18,6 +18,7 @@ import Sheet from '../ui/Sheet';
 import Link from '@/components/ui/ProgressLink';
 import { useSearchParams } from 'next/navigation';
 import { createBillCalendar, monthKey } from '@/lib/bills';
+import { memberTotals } from '@/lib/spending';
 import { money, symbolFor, isTrackingTemplate } from '@/lib/display';
 import { PeopleIcon, HouseIcon } from '../ui/Icons';
 import { Plus, SlidersHorizontal, ArrowUpRight, ChevronRight, ChevronDown,
@@ -311,21 +312,7 @@ export default function GroupView({
     exportToCSV(expenses, settlements, members, group.name, currencySymbol, getMemberName);
   };
 
-  const totals = useMemo(() => {
-    const map = new Map<string, {paid: number; share: number}>();
-    for (const m of members) map.set(m.id, {paid:0, share:0});
-    for (const e of expenses) {
-      for (const payer of e.expense_payers ?? []) {
-        const row = map.get(payer.member_id);
-        if (row) row.paid += Number(payer.amount_paid);
-      }
-      for (const split of e.expense_splits ?? []) {
-        const row = map.get(split.member_id);
-        if (row) row.share += Number(split.amount_owed);
-      }
-    }
-    return map;
-  }, [members, expenses]);
+  const totals = useMemo(() => memberTotals(members, expenses), [members, expenses]);
   const selected = members.find(m => m.id === personId);
   const pending = currentRole === 'owner' || currentRole === 'admin' ? accessRows.filter(m => m.status === 'pending').length : 0;
 
@@ -442,7 +429,8 @@ export default function GroupView({
             <p>Tap the member count above to add your first member, or open the group menu to invite others.</p>
           </div>}
 
-          <GroupInsights expenses={expenses} symbol={currencySymbol} />
+          <GroupInsights expenses={expenses} symbol={currencySymbol} members={members}
+            currentMemberId={currentMemberId} getMemberName={getMemberName} />
         </div>}
 
         {activeTab === 'expenses' && <section className="animate-fade-in">
