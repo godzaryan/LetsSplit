@@ -1,36 +1,31 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
+import { money } from '@/lib/display';
 import AnimatedIcon from '../ui/AnimatedIcon';
-import { Calendar, ChevronLeft, ChevronRight, CheckCircle, ChevronDown, ChevronUp, Edit3 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
-import { fetchMaidDataForMonth, calculateMaidPayout } from '@/lib/services/maid';
+import { Calendar, ChevronLeft, ChevronRight, CheckCircle, ChevronDown, ChevronUp } from 'lucide-react';
+
 
 interface MonthlyFixedExpensesProps {
-  groupId: string;
   recurringExpenses: any[];
   members: any[];
   expenses: any[];
   currencySymbol: string;
   currentRole: string;
-  currentMemberId: string;
   onManage: () => void;
   onSettleMonth?: (expense: any, cycleDateStr: string) => void;
 }
 
 export default function MonthlyFixedExpenses({
-  groupId,
   recurringExpenses,
   members,
   expenses,
   currencySymbol,
   currentRole,
-  currentMemberId,
   onManage,
   onSettleMonth
 }: MonthlyFixedExpensesProps) {
   const [expandedExpenses, setExpandedExpenses] = useState<Record<string, boolean>>({});
-  const [maidTargetAmount, setMaidTargetAmount] = useState<number | null>(null);
 
   // Start with current month
   const today = new Date();
@@ -56,10 +51,9 @@ export default function MonthlyFixedExpenses({
 
   const activeForMonth = useMemo(() => {
     return recurringExpenses.filter(re => {
-      if (re.name.toLowerCase() === 'cylinder') return false;
       
-      const start = new Date(re.start_date);
-      const end = re.end_date ? new Date(re.end_date) : null;
+      const start = new Date(re.start_date + 'T00:00:00');
+      const end = re.end_date ? new Date(re.end_date + 'T00:00:00') : null;
       const startMonth = new Date(start.getFullYear(), start.getMonth(), 1);
       const endMonth = end ? new Date(end.getFullYear(), end.getMonth(), 1) : null;
 
@@ -80,39 +74,8 @@ export default function MonthlyFixedExpenses({
     });
   }, [recurringExpenses, currentMonth]);
 
-  useEffect(() => {
-    const hasMaid = activeForMonth.some(e => e.name.toLowerCase() === 'maid');
-    if (hasMaid) {
-      const loadMaidData = async () => {
-        const supabase = createClient();
-        try {
-          const maidsData = await fetchMaidDataForMonth(supabase, groupId, currentMonth);
-          if (maidsData && maidsData.length > 0) {
-            let total = 0;
-            maidsData.forEach((data: any) => {
-              const calc = calculateMaidPayout(data.maid, data.attendance, data.bonuses, currentMonth);
-              total += calc ? calc.finalPayout : Number(data.maid.monthly_salary || 0);
-            });
-            setMaidTargetAmount(total);
-          } else {
-            setMaidTargetAmount(null);
-          }
-        } catch (e) {
-          console.error('Failed to load Maid data for month', e);
-        }
-      };
-      loadMaidData();
-    } else {
-      setMaidTargetAmount(null);
-    }
-  }, [activeForMonth, currentMonth, groupId]);
-
-  if (recurringExpenses.length === 0 && currentRole !== 'owner') {
-    return null;
-  }
-
   return (
-    <div className="card" style={{ marginBottom: '24px', padding: '0', overflow: 'hidden' }}>
+    <div className="card bill-list" style={{ marginBottom: '24px', padding: '0', overflow: 'hidden' }}>
       {/* Header */}
       <div style={{
         padding: '16px 20px',
@@ -130,17 +93,17 @@ export default function MonthlyFixedExpenses({
           }}>
             <AnimatedIcon animationType="rotate"><Calendar size={18} color="currentColor" /></AnimatedIcon>
           </div>
-          <h3 style={{ fontWeight: 700, fontSize: '15px', color: 'var(--text-primary)' }}>Scheduled Expenses</h3>
+          <h3 style={{ fontWeight: 700, fontSize: '15px', color: 'var(--text-primary)' }}>Bills</h3>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button onClick={() => changeMonth(-1)} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px' }}>
+          <button aria-label="Previous month" onClick={() => changeMonth(-1)} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px' }}>
             <ChevronLeft size={18} />
           </button>
           <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', minWidth: '90px', textAlign: 'center' }}>
             {monthString}
           </span>
-          <button onClick={() => changeMonth(1)} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px' }}>
+          <button aria-label="Next month" onClick={() => changeMonth(1)} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px' }}>
             <ChevronRight size={18} />
           </button>
         </div>
@@ -158,10 +121,7 @@ export default function MonthlyFixedExpenses({
             const linkedExpenses = expenses.filter((e: any) => e.recurring_expense_id === expense.id && e.cycle_date === cycleDateStr);
             const totalLinkedAmount = linkedExpenses.reduce((sum, e) => sum + Number(e.total_amount || 0), 0);
             
-            const isMaid = expense.name.toLowerCase() === 'maid';
-            const targetAmount = isMaid && maidTargetAmount !== null 
-              ? maidTargetAmount 
-              : Number(expense.amount || 0);
+            const targetAmount = Number(expense.amount || 0);
 
             // Calculate settlement status
             const isFullySettled = targetAmount > 0 ? totalLinkedAmount >= targetAmount : linkedExpenses.length > 0;
@@ -176,12 +136,12 @@ export default function MonthlyFixedExpenses({
               statusNode = (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
                   <span style={{ fontWeight: 600, color: 'var(--accent-primary)' }}>Paid Extra</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 500 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 500 }}>
                     <span style={{ color: 'var(--text-primary)', background: 'var(--bg-tertiary)', padding: '2px 8px', borderRadius: '12px' }}>
-                      Target: {currencySymbol}{targetAmount.toFixed(2)}
+                      Target: {money(currencySymbol, targetAmount)}
                     </span>
                     <span style={{ color: 'var(--accent-primary)', background: 'rgba(230, 0, 0, 0.1)', padding: '2px 8px', borderRadius: '12px' }}>
-                      Extra: {currencySymbol}{(totalLinkedAmount - targetAmount).toFixed(2)}
+                      Extra: {money(currencySymbol, (totalLinkedAmount - targetAmount))}
                     </span>
                   </div>
                 </div>
@@ -190,8 +150,8 @@ export default function MonthlyFixedExpenses({
               statusNode = (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
                   <span style={{ fontWeight: 600, color: 'var(--accent-success)' }}>Settled</span>
-                  <div style={{ fontSize: '11px', fontWeight: 500, color: 'var(--text-primary)', background: 'var(--bg-tertiary)', padding: '2px 8px', borderRadius: '12px' }}>
-                    Total: {currencySymbol}{totalLinkedAmount.toFixed(2)}
+                  <div style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-primary)', background: 'var(--bg-tertiary)', padding: '2px 8px', borderRadius: '12px' }}>
+                    Total: {money(currencySymbol, totalLinkedAmount)}
                   </div>
                 </div>
               );
@@ -199,12 +159,12 @@ export default function MonthlyFixedExpenses({
               statusNode = (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
                   <span style={{ fontWeight: 600, color: 'var(--accent-warning)' }}>Partially Settled</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', fontWeight: 500 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 500 }}>
                     <span style={{ color: 'var(--text-primary)', background: 'var(--bg-tertiary)', padding: '2px 8px', borderRadius: '12px' }}>
-                      Paid: {currencySymbol}{totalLinkedAmount.toFixed(2)}
+                      Paid: {money(currencySymbol, totalLinkedAmount)}
                     </span>
                     <span style={{ color: 'var(--accent-warning)', background: 'rgba(255, 170, 0, 0.1)', padding: '2px 8px', borderRadius: '12px' }}>
-                      Left: {currencySymbol}{Math.max(0, targetAmount - totalLinkedAmount).toFixed(2)}
+                      Left: {money(currencySymbol, Math.max(0, targetAmount - totalLinkedAmount))}
                     </span>
                   </div>
                 </div>
@@ -213,8 +173,8 @@ export default function MonthlyFixedExpenses({
               statusNode = (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
                   <span style={{ fontWeight: 600, color: 'var(--text-muted)' }}>Pending</span>
-                  <div style={{ fontSize: '11px', fontWeight: 500, color: 'var(--text-primary)', background: 'var(--bg-tertiary)', padding: '2px 8px', borderRadius: '12px' }}>
-                    Target: {targetAmount === 0 ? 'Variable' : `${currencySymbol}${targetAmount.toFixed(2)}`}
+                  <div style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-primary)', background: 'var(--bg-tertiary)', padding: '2px 8px', borderRadius: '12px' }}>
+                    Target: {targetAmount === 0 ? 'Variable' : money(currencySymbol,targetAmount)}
                   </div>
                 </div>
               );
@@ -235,7 +195,10 @@ export default function MonthlyFixedExpenses({
             return (
               <div key={expense.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                 {/* Clickable Header */}
-                <div 
+                <div role="button" tabIndex={0} aria-expanded={isExpanded}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' || event.key === ' ') {event.preventDefault(); toggleExpand(expense.id);}
+                  }}
                   onClick={() => toggleExpand(expense.id)}
                   style={{ 
                     padding: '16px 20px', 
@@ -272,7 +235,7 @@ export default function MonthlyFixedExpenses({
 
                 {/* Expanded Details */}
                 {isExpanded && (
-                  <div style={{ padding: '0 20px 20px 72px', background: 'rgba(255,255,255,0.02)' }}>
+                  <div style={{ padding: '0 20px 20px', background: 'rgba(255,255,255,0.02)' }}>
                     
                     {totalLinkedAmount > 0 ? (
                       <div style={{ background: 'var(--bg-tertiary)', borderRadius: '12px', padding: '16px', marginTop: '8px', border: '1px solid var(--border-subtle)' }}>
@@ -291,7 +254,7 @@ export default function MonthlyFixedExpenses({
                                 </span>
                               </div>
                               <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                                {currencySymbol}{payer.amount_paid}
+                                {money(currencySymbol, payer.amount_paid)}
                               </span>
                             </div>
                           ))}
@@ -299,12 +262,10 @@ export default function MonthlyFixedExpenses({
                       </div>
                     ) : (
                       <div style={{ marginTop: '8px' }}>
-                        <div style={{ marginBottom: '12px', fontSize: '13px', color: 'var(--text-muted)' }}>
-                          This month has not been settled in the ledger yet. Add an expense manually and link it to this template.
-                        </div>
+                        <p>No payment recorded for this month.</p>
                       </div>
                     )}
-                    
+                    {!isFullySettled && <button className="btn-primary" style={{marginTop:12}} onClick={() => onSettleMonth?.(isPartiallySettled ? {...expense, amount: Math.round((targetAmount - totalLinkedAmount) * 100) / 100} : expense, cycleDateStr)}>Record payment</button>}
                   </div>
                 )}
               </div>
@@ -324,7 +285,7 @@ export default function MonthlyFixedExpenses({
               cursor: 'pointer' 
             }}
           >
-            Manage Scheduled Templates
+            Manage bills
           </button>
         </div>
       )}

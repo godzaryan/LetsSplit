@@ -3,22 +3,30 @@
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { Face } from '../ui/Faces';
 import ConfirmDialog from '../ui/ConfirmDialog';
 
 interface MembersPanelProps {
   group: any;
   members: any[];
   currentRole: string;
+  initialEditor: string;
+  roster: Array<{
+    id: string; roster_state: string; roster_name: string; payment_upi: string; faceIndex: number; faceKey: string;
+  }>;
 }
 
 export default function MembersPanel({
   group,
   members,
   currentRole,
+  initialEditor,
+  roster,
 }: MembersPanelProps) {
-  const [editing, setEditing] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const [upi, setUpi] = useState('');
+  const initial = roster.find(m => m.id === initialEditor);
+  const [editing, setEditing] = useState<string | null>(initialEditor || null);
+  const [name, setName] = useState(initial?.roster_name ?? '');
+  const [upi, setUpi] = useState(initial?.payment_upi ?? '');
   const [loading, setLoading] = useState(false);
   const [memberToRemove, setMemberToRemove] = useState<string | null>(null);
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
@@ -30,6 +38,7 @@ export default function MembersPanel({
     setEditing(member?.id ?? 'new');
     setName(member?.roster_name ?? '');
     setUpi(member?.payment_upi ?? '');
+    window.scrollTo(0,0);
   }
 
   async function save(memberId: string | null, archive: boolean) {
@@ -80,11 +89,11 @@ export default function MembersPanel({
     }
   };
 
-  const approvedMembers = members.filter(m => m.status === 'approved' && (m.roster_state ?? 'active') === 'active');
+  const approvedMembers = roster.filter(m => m.roster_state !== 'archived');
   const pendingMembers = members.filter(m => m.status === 'pending');
 
   return (
-    <div className="animate-fade-in" style={{ maxWidth: '600px' }}>
+    <div className="animate-fade-in sub-panel">
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '12px', flexWrap: 'wrap' }}>
         <h3 style={{ fontWeight: 800, fontSize: '15px', color: 'var(--text-primary)' }}>
@@ -93,10 +102,12 @@ export default function MembersPanel({
         <button className="btn-secondary" onClick={() => openEditor()}>+ Add member</button>
       </div>
       {editing && (
-        <form className="card" style={{ display: 'grid', gap: 12, padding: 16 }} onSubmit={e => {
+        <form className="card stack" style={{marginBottom:16}} onSubmit={e => {
           e.preventDefault();
           void save(editing === 'new' ? null : editing, false);
         }}>
+          <h3>{editing === 'new' ? 'New member' : 'Edit member'}</h3>
+          <p>Choose a portrait by opening their card in People.</p>
           <label>Member name<input className="input-field" value={name} onChange={e => setName(e.target.value)} maxLength={100} required autoFocus /></label>
           <label>Group UPI ID (optional)<input className="input-field" value={upi} onChange={e => setUpi(e.target.value)} maxLength={254} /></label>
           <button className="btn-primary" disabled={loading || !name.trim()}>Save member</button>
@@ -160,16 +171,17 @@ export default function MembersPanel({
 
       {/* Members list */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {approvedMembers.map((member: any) => {
-          return <div className="card" key={member.id} style={{ padding: 14, display: 'flex', gap: 12, alignItems: 'center' }}>
-            <div style={{ flex: 1 }}>
+        {approvedMembers.map(member => (
+          <div className="card member-line" key={member.id}>
+            <Face index={member.faceIndex} storageKey={member.faceKey} />
+            <div>
               <strong>{member.roster_name}</strong>
-              {member.payment_upi && <div>{member.payment_upi}</div>}
+              {member.payment_upi && <small>{member.payment_upi}</small>}
             </div>
-            <button className="btn-secondary" onClick={() => openEditor(member)}>Edit</button>
-            <button className="btn-secondary" onClick={() => setMemberToRemove(member.id)}>Remove</button>
-          </div>;
-        })}
+            <button className="btn-secondary" disabled={loading} onClick={() => openEditor(member)}>Edit</button>
+            <button className="btn-secondary danger" disabled={loading} onClick={() => setMemberToRemove(member.id)}>Remove</button>
+          </div>
+        ))}
       </div>
 
       {/* Dialogs */}

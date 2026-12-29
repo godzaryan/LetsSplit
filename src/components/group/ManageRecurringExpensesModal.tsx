@@ -4,7 +4,8 @@ import { createClient } from '@/lib/supabase/client';
 import { useState } from 'react';
 import AnimatedIcon from '../ui/AnimatedIcon';
 import { X, CalendarClock, Settings, Trash2 } from 'lucide-react';
-import { useLockBodyScroll } from '@/hooks/useLockBodyScroll';
+import Sheet from '../ui/Sheet';
+import { money, isTrackingTemplate } from '@/lib/display';
 
 interface ManageRecurringExpensesModalProps {
   group: any;
@@ -16,7 +17,7 @@ interface ManageRecurringExpensesModalProps {
 }
 
 type SplitType = 'equal' | 'exact' | 'percentage' | 'shares';
-const DEFAULT_EXPENSES = ['Rent', 'Water', 'Cylinder', 'Wifi', 'Electricity Bill'];
+const DEFAULT_EXPENSES = ['Rent', 'Water', 'Wifi', 'Electricity Bill'];
 
 export default function ManageRecurringExpensesModal({
   group,
@@ -29,7 +30,6 @@ export default function ManageRecurringExpensesModal({
   const [view, setView] = useState<'list' | 'form'>('list');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  useLockBodyScroll();
 
   // Form State
   const [editId, setEditId] = useState<string | null>(null);
@@ -132,10 +132,14 @@ export default function ManageRecurringExpensesModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const isVariable = name.trim().toLowerCase() === 'electricity bill' || name.trim().toLowerCase() === 'cylinder';
+    const isVariable = name.trim().toLowerCase() === 'electricity bill';
     const totalNum = isVariable ? 0 : parseFloat(amount);
     
     if (!name.trim()) return;
+    if (isTrackingTemplate(name)) {
+      setError('This name is reserved for a retired tracker. Choose a different bill name.');
+      return;
+    }
     if (!isVariable && (isNaN(totalNum) || totalNum <= 0)) {
       setError('Please enter a valid amount greater than 0');
       return;
@@ -205,24 +209,8 @@ export default function ManageRecurringExpensesModal({
   };
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.6)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      zIndex: 200, padding: '20px', backdropFilter: 'blur(4px)'
-    }} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="glass animate-fade-in" style={{
-        width: '100%', maxWidth: '520px', maxHeight: '90vh',
-        overflowY: 'auto', borderRadius: '20px', padding: '28px'
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-          <h2 style={{ fontSize: '20px', fontWeight: 700 }}>
-            {view === 'list' ? 'Manage Scheduled Expenses' : editId ? 'Edit Scheduled Expense' : 'Add Scheduled Expense'}
-          </h2>
-          <button onClick={view === 'form' ? () => setView('list') : onClose} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
-            <X size={24} />
-          </button>
-        </div>
-
+    <Sheet title={view === 'list' ? 'Manage bills' : editId ? 'Edit bill' : 'New bill'}
+      className="manage-bills" busy={loading} onClose={view === 'form' ? () => setView('list') : onClose}>
         {view === 'list' ? (
           <div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
@@ -237,16 +225,16 @@ export default function ManageRecurringExpensesModal({
                       <CalendarClock size={20} />
                     </div>
                     <div>
-                      <div style={{ fontWeight: 800, fontSize: '15px', color: 'white', wordBreak: 'break-word' }}>{re.name}</div>
+                      <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--text-primary)', wordBreak: 'break-word' }}>{re.name}</div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        {Number(re.amount) === 0 ? 'Variable' : `${currencySymbol}${Number(re.amount).toFixed(2)}`} / {re.cycle}
+                        {Number(re.amount) === 0 ? 'Variable' : money(currencySymbol,Number(re.amount))} / {re.cycle}
                       </div>
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <button onClick={() => handleEdit(re)} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px' }}>Edit</button>
-                    {re.name.toLowerCase() !== 'maid' && re.name.toLowerCase() !== 'electricity bill' && re.name.toLowerCase() !== 'cylinder' && (
-                      <button onClick={() => handleDeactivate(re.id)} className="btn-secondary" style={{ padding: '6px', color: 'var(--accent-danger)' }}><Trash2 size={16} /></button>
+                    {re.name.toLowerCase() !== 'electricity bill' && (
+                      <button aria-label={`Remove ${re.name}`} onClick={() => handleDeactivate(re.id)} className="btn-secondary" style={{ padding: '6px', color: 'var(--accent-danger)' }}><Trash2 size={16} /></button>
                     )}
                   </div>
                 </div>
@@ -264,12 +252,12 @@ export default function ManageRecurringExpensesModal({
                     </div>
                     <div>
                       <div style={{ fontWeight: 700, fontSize: '15px', color: 'var(--text-secondary)' }}>{def}</div>
-                      <div style={{ fontSize: '12px', color: 'var(--accent-warning)' }}>Pending Configuration</div>
+                      <div style={{ fontSize: '12px', color: 'var(--accent-warning)' }}>Optional</div>
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <button onClick={() => { resetForm(def); setView('form'); }} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px' }}>Configure</button>
-                    <button onClick={() => handleRemoveDefault(def)} className="btn-secondary" style={{ padding: '6px', color: 'var(--text-muted)' }}><X size={16} /></button>
+                    <button aria-label={`Hide ${def}`} onClick={() => handleRemoveDefault(def)} className="btn-secondary" style={{ padding: '6px', color: 'var(--text-muted)' }}><X size={16} /></button>
                   </div>
                 </div>
               ))}
@@ -286,14 +274,14 @@ export default function ManageRecurringExpensesModal({
         ) : (
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>Bill Name</label>
-              <input type="text" className="input-field" value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. Rent" disabled={name.toLowerCase() === 'electricity bill' || name.toLowerCase() === 'cylinder'} />
+              <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>Bill name</label>
+              <input type="text" className="input-field" value={name} onChange={(e) => setName(e.target.value)} required placeholder="e.g. Rent" disabled={name.toLowerCase() === 'electricity bill'} />
             </div>
 
             <div style={{ display: 'flex', gap: '12px' }}>
-              {name.toLowerCase() !== 'electricity bill' && name.toLowerCase() !== 'cylinder' && (
+              {name.toLowerCase() !== 'electricity bill' && (
                 <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>Total Amount ({currencySymbol})</label>
+                  <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>Total amount ({currencySymbol})</label>
                   <input type="number" className="input-field" value={amount} onChange={(e) => setAmount(e.target.value)} required min="0" step="0.01" placeholder="0.00" />
                 </div>
               )}
@@ -311,11 +299,11 @@ export default function ManageRecurringExpensesModal({
 
             <div style={{ display: 'flex', gap: '12px' }}>
               <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>Start Month/Date</label>
+                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>Start date</label>
                 <input type="date" className="input-field" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
               </div>
               <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>End Month/Date (Optional)</label>
+                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '6px' }}>End date (optional)</label>
                 <input type="date" className="input-field" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
               </div>
             </div>
@@ -351,7 +339,7 @@ export default function ManageRecurringExpensesModal({
                         if (nxt.has(m.id)) nxt.delete(m.id); else nxt.add(m.id);
                         setSelectedMembers(nxt);
                       }} style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }} />
-                      <span style={{ fontSize: '13px', flex: 1, color: 'white' }}>{getMemberName(m.id)}</span>
+                      <span style={{ fontSize: '13px', flex: 1, color: 'var(--text-primary)' }}>{getMemberName(m.id)}</span>
                       {isSel && splitType === 'exact' && <input type="number" className="input-field" placeholder="0.00" value={exactAmounts[m.id]||''} onChange={e => setExactAmounts({...exactAmounts, [m.id]: e.target.value})} style={{ width: '80px', padding: '4px 8px', fontSize: '12px' }} />}
                       {isSel && splitType === 'percentage' && <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><input type="number" className="input-field" placeholder="0" value={percentages[m.id]||''} onChange={e => setPercentages({...percentages, [m.id]: e.target.value})} style={{ width: '60px', padding: '4px 8px', fontSize: '12px' }} /><span style={{fontSize:'12px', color:'var(--text-muted)'}}>%</span></div>}
                       {isSel && splitType === 'shares' && <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><input type="number" className="input-field" value={shareValues[m.id]||'1'} onChange={e => setShareValues({...shareValues, [m.id]: e.target.value})} style={{ width: '50px', padding: '4px 8px', fontSize: '12px' }} /><span style={{fontSize:'12px', color:'var(--text-muted)'}}>sh</span></div>}
@@ -364,11 +352,10 @@ export default function ManageRecurringExpensesModal({
             {error && <div style={{ color: 'var(--accent-danger)', fontSize: '13px', padding: '8px', background: 'rgba(255,0,0,0.1)', borderRadius: '8px' }}>{error}</div>}
 
             <button type="submit" disabled={loading} className="btn-primary" style={{ padding: '12px', fontWeight: 600 }}>
-              {loading ? 'Saving...' : 'Save Scheduled Expense'}
+              {loading ? 'Saving...' : 'Save bill'}
             </button>
           </form>
         )}
-      </div>
-    </div>
+    </Sheet>
   );
 }

@@ -12,8 +12,8 @@ export default function GlobalError({
       <body style={{
         margin: 0,
         fontFamily: 'Inter, system-ui, sans-serif',
-        background: '#0a0a0f',
-        color: '#e8e8f0',
+        background: '#f4efff',
+        color: '#261e48',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -37,7 +37,7 @@ export default function GlobalError({
             Something went wrong
           </h1>
           <p style={{
-            color: '#9898b0',
+            color: '#675f7d',
             fontSize: '15px',
             marginBottom: '24px',
             maxWidth: '400px',
@@ -49,7 +49,7 @@ export default function GlobalError({
             style={{
               padding: '14px 28px',
               borderRadius: '12px',
-              background: '#6c5ce7',
+              background: '#6542d8',
               color: 'white',
               border: 'none',
               fontWeight: 600,

@@ -1,5 +1,6 @@
 'use client';
 
+import { Face } from '@/components/ui/Faces';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { openGuestSession, sessionSeen } from '@/lib/supabase/guest';
@@ -38,7 +39,8 @@ export default function GuestStart() {
     const timer = window.setTimeout(() => { void open(); }, 0);
     return () => window.clearTimeout(timer);
   }, [open]);
-  return <main className="card" style={{ margin: '12vh auto', maxWidth: 480, padding: 28 }}>
+  return <main className="card auth-card" style={{ margin: '12vh auto', maxWidth: 480, padding: 28 }}>
+    <div className="welcome-faces">{[0,1,2,3].map(i => <Face key={i} index={i} large />)}</div>
     <h1>LetsSplit</h1>
     <p role="status">{message}</p>
     <div ref={widget} />

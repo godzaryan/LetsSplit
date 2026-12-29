@@ -13,13 +13,15 @@ import BalanceSummary from './BalanceSummary';
 import AuditLogViewer from './AuditLogViewer';
 import MonthlyFixedExpenses from './MonthlyFixedExpenses';
 import ManageRecurringExpensesModal from './ManageRecurringExpensesModal';
-import MaidDashboard from './MaidDashboard';
-import CylinderDashboard from './CylinderDashboard';
+import { Brand, useWorkspace } from '../dashboard/DashboardShell';
+import { Face, FacePicker, portraitCount, rememberPortrait, readPortrait } from '../ui/Faces';
+import Sheet from '../ui/Sheet';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { money, symbolFor, isTrackingTemplate } from '@/lib/display';
+import { CalendarDays, ContactRound, Receipt, Plus, ArrowUpRight, ArrowRight, ChevronRight, ChevronDown,
+  Users, Settings, History, Download, Home, Search, Rows2, Rows3, LogIn, UserRound, Scale, UserPlus, ChevronLeft } from 'lucide-react';
 import { exportToCSV } from '@/lib/export';
-import AnimatedIcon from '../ui/AnimatedIcon';
-import CustomSelect from '../ui/CustomSelect';
-import { ClipboardList, Users, ScrollText, Settings, Upload, Receipt, Scale, Search, Filter, LayoutGrid, List, UserCheck, Flame } from 'lucide-react';
-
 interface GroupViewProps {
   group: any;
   members: any[];
@@ -29,6 +31,7 @@ interface GroupViewProps {
   currentMemberId: string;
   currentRole: string;
   recurringExpenses?: any[];
+  billsUnavailable: boolean;
 }
 
 export default function GroupView({
@@ -39,9 +42,17 @@ export default function GroupView({
   currentUserId,
   currentMemberId,
   currentRole,
-  recurringExpenses = [],
+  recurringExpenses: templates = [],
+  billsUnavailable,
 }: GroupViewProps) {
-  const [activeTab, setActiveTab] = useState<'expenses' | 'balances' | 'members' | 'maid' | 'cylinder' | 'audit' | 'settings'>('expenses');
+  const workspace = useWorkspace();
+  const query = useSearchParams();
+  const [activeTab, setActiveTab] = useState(query.get('tab') === 'bills' ? 'bills' : query.get('tab') === 'audit' ? 'audit' : 'people');
+  const [menu, setMenu] = useState(false);
+  const [personId, setPersonId] = useState('');
+  const [portrait, setPortrait] = useState<number | null>(null);
+  const [editor, setEditor] = useState('');
+  const recurringExpenses = templates.filter(t => !isTrackingTemplate(t.name));
   const [showManageRecurring, setShowManageRecurring] = useState(false);
   const [recurringToPay, setRecurringToPay] = useState<{template: any, cycleDateStr: string} | null>(null);
   const [showAddExpense, setShowAddExpense] = useState(false);
@@ -55,7 +66,7 @@ export default function GroupView({
   const [searchQuery, setSearchQuery] = useState('');
   const [labelFilter, setLabelFilter] = useState('All');
   const [memberFilter, setMemberFilter] = useState('All');
-  const [timeFilter, setTimeFilter] = useState('This Month');
+  const [timeFilter, setTimeFilter] = useState('All Time');
   const [sortBy, setSortBy] = useState('date-desc');
   const [viewMode, setViewMode] = useState<'comfortable' | 'compact'>('comfortable');
 
@@ -79,7 +90,7 @@ export default function GroupView({
   // Save prefs when they change
   useEffect(() => {
     const prefs = { labelFilter, memberFilter, timeFilter, sortBy, viewMode };
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* Storage is optional. */ }
   }, [labelFilter, memberFilter, timeFilter, sortBy, viewMode, PREFS_KEY]);
 
   const router = useRouter();
@@ -105,11 +116,17 @@ export default function GroupView({
     }
   };
 
-  const currencySymbol = group.currency === 'INR' ? '₹' : group.currency === 'USD' ? '$' : group.currency === 'EUR' ? '€' : '£';
-
-  const members = useMemo(() => accessRows.filter(m => m.status === 'approved' && m.roster_state !== 'access'), [accessRows]);
+  const currencySymbol = symbolFor(group.currency);
+  const format = (v: number) => money(currencySymbol, v);
+  const members = useMemo(() => {
+    const roster = accessRows.filter(m => m.status === 'approved' && m.roster_state !== 'access');
+    // Sort a copy for portraits. Ledger order determines where split rounding goes.
+    const ordered = [...roster].sort((a,b) => (a.joined_at ?? '').localeCompare(b.joined_at ?? '') || a.id.localeCompare(b.id));
+    const positions = new Map(ordered.map((m,i) => [m.id, i % portraitCount]));
+    return roster.map(m => ({...m, faceIndex: positions.get(m.id)!, faceKey: `${currentUserId}.${m.id}`}));
+  }, [accessRows, currentUserId]);
   // Get member name helper
-  const getMemberName = (memberId: string) => {
+  const getMemberName = (memberId: string): string => {
     const member = members.find((m: any) => m.id === memberId);
     if (!member) return 'Unknown';
     if (member.roster_name) return member.roster_name;
@@ -121,7 +138,8 @@ export default function GroupView({
 
   function openNewExpense() {
     if (!approvedMembers.length) {
-      setActiveTab('members');
+      setEditor('new');
+      changeTab('members');
       return;
     }
     setExpenseToEdit(null);
@@ -207,14 +225,10 @@ export default function GroupView({
   // Stats
   const totalExpenses = expenses.reduce((sum: number, e: any) => sum + Number(e.total_amount), 0);
   const tabs = [
-    { key: 'expenses', label: 'Expenses', icon: <AnimatedIcon animationType="hover-bounce"><ClipboardList size={16} color="currentColor" /></AnimatedIcon> },
-    { key: 'members', label: `Members (${approvedMembers.length})`, icon: <AnimatedIcon animationType="hover-bounce"><Users size={16} color="currentColor" /></AnimatedIcon> },
-    { key: 'maid', label: 'Maid', icon: <AnimatedIcon animationType="hover-bounce"><UserCheck size={16} color="currentColor" /></AnimatedIcon> },
-    { key: 'cylinder', label: 'Cylinder', icon: <AnimatedIcon animationType="hover-bounce"><Flame size={16} color="currentColor" /></AnimatedIcon> },
-    { key: 'audit', label: 'Audit Log', icon: <AnimatedIcon animationType="hover-bounce"><ScrollText size={16} color="currentColor" /></AnimatedIcon> },
-    { key: 'settings', label: 'Settings', icon: <AnimatedIcon animationType="rotate"><Settings size={16} color="currentColor" /></AnimatedIcon> },
+    {key: 'people', label: 'People', Icon: ContactRound},
+    {key: 'expenses', label: 'Expenses', Icon: Receipt},
+    {key: 'bills', label: 'Bills', Icon: CalendarDays},
   ];
-
   let processedExpenses = [...expenses];
   
   if (searchQuery.trim()) {
@@ -282,324 +296,252 @@ export default function GroupView({
     exportToCSV(expenses, settlements, members, group.name, currencySymbol, getMemberName);
   };
 
-  return (
-    <div className="page-container">
-      {/* Hero Banner Header */}
-      <div style={{
-        padding: '40px 32px',
-        background: 'var(--gradient-hero)',
-        borderRadius: '24px',
-        border: '1px solid var(--border-active)',
-        marginBottom: '32px',
-        position: 'relative',
-        overflow: 'hidden',
-        boxShadow: 'var(--shadow-md)',
-      }}>
-        {/* Glow effect */}
-        <div style={{ 
-          position: 'absolute', 
-          top: '-50px', left: '-50px', 
-          width: '300px', height: '300px', 
-          background: 'var(--accent-primary)', 
-          opacity: 0.15, 
-          filter: 'blur(100px)', 
-          borderRadius: '50%' 
-        }} />
-        
-        <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexWrap: 'wrap', gap: '20px', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
-            <h1 style={{ fontSize: '36px', fontWeight: 800, letterSpacing: '-1px', marginBottom: '8px', color: 'white', wordBreak: 'break-word' }}>
-              {group.name}
-            </h1>
-            {group.description && (
-              <p style={{ color: 'var(--text-secondary)', fontSize: '15px' }}>{group.description}</p>
-            )}
-            
-            {/* Quick stats bar */}
-            <div style={{
-              display: 'flex',
-              gap: '12px',
-              marginTop: '24px',
-              fontSize: '14px',
-              flexWrap: 'wrap',
-            }}>
-              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '8px 16px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Total Spend: </span>
-                <span style={{ fontWeight: 700, color: 'white' }}>{currencySymbol}{totalExpenses.toFixed(2)}</span>
-              </div>
+  const totals = useMemo(() => {
+    const map = new Map<string, {paid: number; share: number}>();
+    for (const m of members) map.set(m.id, {paid:0, share:0});
+    for (const e of expenses) {
+      for (const payer of e.expense_payers ?? []) {
+        const row = map.get(payer.member_id);
+        if (row) row.paid += Number(payer.amount_paid);
+      }
+      for (const split of e.expense_splits ?? []) {
+        const row = map.get(split.member_id);
+        if (row) row.share += Number(split.amount_owed);
+      }
+    }
+    return map;
+  }, [members, expenses]);
+  const selected = members.find(m => m.id === personId);
+  const pending = currentRole === 'owner' || currentRole === 'admin' ? accessRows.filter(m => m.status === 'pending').length : 0;
+  const archived = members.filter(m => m.roster_state === 'archived');
+  const outstanding = simplifiedDebts.reduce((sum, debt) => sum + debt.amount, 0);
 
+  function changeTab(tab: string) {
+    setMenu(false);
+    setPersonId('');
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    if (tab === 'bills' || tab === 'audit') url.searchParams.set('tab', tab);
+    else url.searchParams.delete('tab');
+    if (url.href !== window.location.href) window.history.replaceState(null, '', url);
+    window.scrollTo(0, 0);
+  }
+
+  function showExpenses(id = 'All') {
+    setMemberFilter(id);
+    setLabelFilter('All');
+    setTimeFilter('All Time');
+    setSearchQuery('');
+    changeTab('expenses');
+  }
+
+  function avatar(id: string, large = false) {
+    const m = members.find(m => m.id === id);
+    return m && <Face index={m.faceIndex} storageKey={m.faceKey} large={large} />;
+  }
+
+  function delta(id: string) {
+    const net = netBalances[id];
+    return <span className={`delta ${net > 0.01 ? 'positive' : net < -0.01 ? 'danger' : ''}`}>
+      {Math.abs(net) <= 0.01 ? 'Settled up' : <>{net > 0 ? 'Gets back' : 'Owes'} <strong>{format(Math.abs(net))}</strong></>}
+    </span>;
+  }
+
+  function figures(id: string) {
+    const {paid, share} = totals.get(id)!;
+    return <span className="values">
+      <span><small>Paid</small><b>{format(paid)}</b></span>
+      <span><small>Share</small><b>{format(share)}</b></span>
+    </span>;
+  }
+
+  function expenseRows(rows: typeof expenses) {
+    return rows.map(e => <ExpenseCard key={e.id} expense={e} group={group} members={members}
+      currencySymbol={currencySymbol} getMemberName={getMemberName} currentMemberId={currentMemberId}
+      currentRole={currentRole} viewMode={activeTab === 'people' ? 'comfortable' : viewMode}
+      onEdit={value => { setExpenseToEdit(value); setShowAddExpense(true); }}
+      onDelete={handleDeleteExpense} />);
+  }
+
+  const panels: Record<string,string> = {members:'Manage people', audit:'Group activity', settings:'Group settings', balances:'All balances'};
+  const filters = [
+    {label:'Label', value:labelFilter, set:setLabelFilter, options:[['All','All labels'], ...(group.labels || []).map((l: string) => [l,l])]},
+    {label:'Member', value:memberFilter, set:setMemberFilter, options:[['All','Any member'], ...members.map(m => [m.id,getMemberName(m.id)])]},
+    {label:'Time range', value:timeFilter, set:setTimeFilter,
+      options:['All Time', 'This Month', 'Previous Month', 'Last 4 months', 'Last 6 Months', 'Last 12 months'].map(label => [label,label])},
+    {label:'Order', value:sortBy, set:setSortBy, options:[['date-desc','Newest first'],['date-asc','Oldest first'],
+      ['created-desc','Recently added'],['created-asc','First added'],['amount-desc','Highest amount'],['amount-asc','Lowest amount']]},
+  ];
+
+  return (
+    <div className="workspace group-workspace">
+      <header className="main-header">
+        <Brand />
+        <nav className="tabs" aria-label="Group">
+          {tabs.map(({label, key, Icon}) => <button key={key} aria-pressed={activeTab === key} onClick={() => changeTab(key)}>
+            <Icon size={17} />{label}
+          </button>)}
+        </nav>
+        <button className="btn-primary add" onClick={openNewExpense}><Plus size={18} />{approvedMembers.length ? 'Add expense' : 'Add person'}</button>
+      </header>
+
+      <main>
+        <div className="group-heading between">
+          <div>
+            <h1><button className="group-name" onClick={() => setMenu(true)} aria-label={group.name + ' · Group menu'} aria-haspopup="dialog">
+              <span>{group.name}</span><ChevronDown />
+            </button></h1>
+            <button className="member-count" onClick={() => { setEditor(''); changeTab('members'); }}>
+              {approvedMembers.length} {approvedMembers.length === 1 ? 'member' : 'members'} · {expenses.length} {expenses.length === 1 ? 'expense' : 'expenses'}
+            </button>
+          </div>
+          <div className="spend"><small>Group spend</small><strong>{format(totalExpenses)}</strong></div>
+        </div>
+
+        {!!panels[activeTab] && <div className="panel-title row">
+          <button className="round" onClick={() => changeTab('people')} aria-label="Back to people"><ChevronLeft /></button>
+          <h2>{panels[activeTab]}</h2>
+        </div>}
+
+        {activeTab === 'people' && <div className="animate-fade-in">
+          {pending > 0 && <button className="card pending between" onClick={() => { setEditor(''); changeTab('members'); }}>
+            {pending} pending {pending === 1 ? 'request' : 'requests'}<span className="row">Review<ChevronRight size={15} /></span>
+          </button>}
+          {approvedMembers.length ? <div className="gallery">
+            {approvedMembers.map(m => <button key={m.id} className="person-card" onClick={() => { setPortrait(null); setPersonId(m.id); }}>
+              {avatar(m.id,true)}
+              <span className="look"><ArrowUpRight size={17} /></span>
+              <span className="person-detail">
+                <strong>{getMemberName(m.id)}</strong>
+                {delta(m.id)}
+                {figures(m.id)}
+              </span>
+            </button>)}
+          </div> : <div className="welcome card">
+            <div className="welcome-faces">{[0,1,2,3].map(i => <Face key={i} index={i} large />)}</div>
+            <h2>Who’s splitting?</h2>
+            <p>Add people for expenses. Invite others to manage this group with a code.</p>
+            <div className="row"><button className="btn-primary" onClick={openNewExpense}>Add person</button>
+              <button className="btn-secondary" onClick={() => changeTab('settings')}>Invite code</button></div>
+          </div>}
+
+          {members.length > 0 && <div className="settle-strip card">
+            <div><h2>Settle up</h2><small>{outstanding ? format(outstanding) + ' outstanding' : 'All settled'}</small></div>
+            {simplifiedDebts.slice(0,3).map(debt => <button className="debt" key={debt.from + debt.to} onClick={() => setShowSettleUp(true)}>
+              <span className="pair">{avatar(debt.from)}<ArrowRight size={16} />{avatar(debt.to)}</span>
+              <span><strong>{format(debt.amount)}</strong><small>{getMemberName(debt.from)} to {getMemberName(debt.to)}</small></span>
+            </button>)}
+            <button className="round action" onClick={() => setShowSettleUp(true)} aria-label="Settle up"><ChevronRight size={20} /></button>
+          </div>}
+          {(archived.length > 0 || simplifiedDebts.length > 3) && <button className="text-link" onClick={() => changeTab('balances')}>
+            All balances{archived.length ? ` · ${archived.length} archived` : ''}<ChevronRight size={15} />
+          </button>}
+          <section className="recent">
+            <div className="between"><h2>Recent expenses</h2>
+              {expenses.length > 0 && <button className="text-link" onClick={() => showExpenses()}>View all<ChevronRight size={15} /></button>}
+            </div>
+            {expenses.length ? expenseRows(expenses.slice(0,5)) : <p>Your first shared expense will appear here.</p>}
+          </section>
+          <div className="actions group-tools">
+            <button onClick={() => { setEditor('new'); changeTab('members'); }}><UserPlus size={17} />Add person</button>
+            <button onClick={() => { setEditor(''); changeTab('members'); }}><Users size={17} />Manage people</button>
+            <button onClick={() => changeTab('settings')}><Settings size={17} />Settings & invite</button>
+            <button onClick={() => changeTab('audit')}><History size={17} />Activity</button>
+          </div>
+        </div>}
+
+        {activeTab === 'expenses' && <section className="animate-fade-in">
+          <div className="filters card">
+            <div className="row">
+              <label className="search"><Search size={17} /><input className="input-field" aria-label="Search expenses" type="search"
+                placeholder="Search expenses" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} /></label>
+              <div className="segments">
+                <button aria-label="Comfortable" aria-pressed={viewMode === 'comfortable'} onClick={() => setViewMode('comfortable')}><Rows2 size={18} /></button>
+                <button aria-label="Compact" aria-pressed={viewMode === 'compact'} onClick={() => setViewMode('compact')}><Rows3 size={18} /></button>
+              </div>
+            </div>
+            <div className="filter-grid">
+              {filters.map(f => <select className="input-field" key={f.label} value={f.value} aria-label={f.label} onChange={e => f.set(e.target.value)}>
+                {f.options.map(([v,label]) => <option key={v} value={v}>{label}</option>)}
+              </select>)}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            <button className="btn-secondary" onClick={handleExport} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 16px', fontSize: '14px' }}>
-              <AnimatedIcon animationType="hover-bounce"><Upload size={16} color="currentColor" /></AnimatedIcon> Export
-            </button>
-            <button className="btn-secondary" onClick={() => setShowSettleUp(true)} style={{ padding: '10px 16px', fontSize: '14px' }}>
-              Settle Up
-            </button>
-            <button className="btn-primary" onClick={openNewExpense} style={{ padding: '10px 20px', fontSize: '14px', fontWeight: 600 }}>
-              {approvedMembers.length ? '+ Add Expense' : '+ Add first roster member'}
-            </button>
+          <div className="between list-total">
+            <h2>{processedExpenses.length} {processedExpenses.length === 1 ? 'expense' : 'expenses'}</h2>
+            <strong>{format(processedExpenses.reduce((sum,e) => sum + Number(e.total_amount),0))}</strong>
           </div>
-        </div>
-      </div>
+          {processedExpenses.length ? expenseRows(processedExpenses) : <div className="card stack">
+            <p>{expenses.length ? 'No expenses match your filters.' : 'No expenses yet.'}</p>
+            {expenses.length ? <button className="btn-secondary" onClick={() => showExpenses()}>Clear filters</button>
+              : <button className="btn-primary" onClick={openNewExpense}>{approvedMembers.length ? 'Add first expense' : 'Add your first member'}</button>}
+          </div>}
+        </section>}
 
-      <div className="dashboard-grid">
-        {/* Left Column (Main Content) */}
-        <div style={{ minWidth: 0, width: '100%' }}>
-          {/* Tabs */}
-          <div className="hide-scrollbar" style={{ 
-            display: 'flex', 
-            gap: '8px', 
-            marginBottom: '24px', 
-            borderBottom: '1px solid var(--border-subtle)', 
-            paddingBottom: '12px',
-            overflowX: 'auto',
-            WebkitOverflowScrolling: 'touch',
-            scrollbarWidth: 'none',
-            msOverflowStyle: 'none',
-            maxWidth: '100%',
-          }}>
-            {tabs.map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => setActiveTab(tab.key as any)}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '12px',
-                  background: activeTab === tab.key ? 'var(--gradient-card)' : 'transparent',
-                  color: activeTab === tab.key ? 'white' : 'var(--text-muted)',
-                  fontFamily: 'Inter, sans-serif',
-                  fontSize: '14px',
-                  fontWeight: activeTab === tab.key ? 600 : 500,
-                  cursor: 'pointer',
-                  transition: 'all 0.2s',
-                  border: activeTab === tab.key ? '1px solid var(--border-active)' : '1px solid transparent',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                {tab.icon} {tab.label}
+        {activeTab === 'bills' && <div className="sub-panel animate-fade-in">
+          {billsUnavailable ? <div className="card stack">
+            <p>Couldn’t load this group’s bills.</p>
+            <button className="btn-secondary" onClick={() => router.refresh()}>Try again</button>
+          </div> : <MonthlyFixedExpenses recurringExpenses={recurringExpenses} members={members}
+            expenses={expenses} currencySymbol={currencySymbol} currentRole={currentRole}
+            onManage={() => setShowManageRecurring(true)} onSettleMonth={(expense, cycleDateStr) => {
+              if (!approvedMembers.length) return openNewExpense();
+              setRecurringToPay({template: expense,cycleDateStr}); setShowAddExpense(true);
+            }} />}
+        </div>}
+        {activeTab === 'members' && <MembersPanel group={group} members={accessRows} roster={members} initialEditor={editor} currentRole={currentRole} />}
+        {activeTab === 'audit' && <div className="sub-panel"><AuditLogViewer groupId={group.id} getMemberName={getMemberName} currencySymbol={currencySymbol} /></div>}
+        {activeTab === 'settings' && <GroupSettings group={group} currentRole={currentRole} />}
+        {activeTab === 'balances' && <div className="card sub-panel">
+          <BalanceSummary members={members} netBalances={netBalances} simplifiedDebts={simplifiedDebts} currencySymbol={currencySymbol}
+            getMemberName={getMemberName} currentMemberId={currentMemberId} onSettleUp={() => setShowSettleUp(true)} />
+        </div>}
+      </main>
+
+      {menu && <Sheet title="Group menu" onClose={() => setMenu(false)}>
+        <div className="menu">
+          <button onClick={() => { setEditor(''); changeTab('members'); }}><Users size={18} />Manage people{pending ? ` (${pending} pending)` : ''}</button>
+          <button onClick={() => changeTab('settings')}><Settings size={18} />Settings & invite code</button>
+          <button onClick={() => changeTab('balances')}><Scale size={18} />All balances</button>
+          <button onClick={() => changeTab('audit')}><History size={18} />Activity</button>
+          <button onClick={() => { setMenu(false); handleExport(); }}><Download size={18} />Export CSV</button>
+          <hr />
+          <Link href="/dashboard"><Home size={18} />My groups</Link>
+          {workspace.groups.filter(g => g.id !== group.id && g.status === 'approved').map(g =>
+            <Link key={g.id} href={`/dashboard/group/${g.id}`}><ChevronRight size={18} />{g.name}</Link>)}
+          <button onClick={() => { setMenu(false); workspace.create(); }}><Plus size={18} />New group</button>
+          <button onClick={() => { setMenu(false); workspace.join(); }}><LogIn size={18} />Join group</button>
+          <button onClick={() => { setMenu(false); workspace.profile(); }}><UserRound size={18} />My workspace</button>
+        </div>
+      </Sheet>}
+
+      {selected && <Sheet title={getMemberName(selected.id)} onClose={() => setPersonId('')}>
+        <div className="stack">
+          <div className="row person-summary">
+            {portrait === null ? avatar(selected.id) : <Face index={portrait} />}
+            <div>{delta(selected.id)}
+              <button className="text-link" onClick={() => setPortrait(portrait === null ? readPortrait(selected.faceKey) ?? selected.faceIndex : null)}>
+                {portrait === null ? 'Change portrait' : 'Cancel change'}
               </button>
-            ))}
+            </div>
           </div>
-
-          {/* Tab Content */}
-          <div style={{ minHeight: '400px' }}>
-            {activeTab === 'expenses' && (
-              <div className="animate-fade-in">
-                
-                {/* Recurring Expenses Monthly View */}
-                <MonthlyFixedExpenses
-                  groupId={group.id}
-                  recurringExpenses={recurringExpenses}
-                  members={members}
-                  expenses={expenses}
-                  currencySymbol={currencySymbol}
-                  currentRole={currentRole}
-                  currentMemberId={currentMemberId}
-                  onManage={() => setShowManageRecurring(true)}
-                  onSettleMonth={(expense, cycleDateStr) => {
-                    setRecurringToPay({ template: expense, cycleDateStr });
-                    setShowAddExpense(true);
-                  }}
-                />
-
-                {/* Advanced Filter Bar */}
-                {expenses.length > 0 && (
-                  <div style={{ background: 'var(--bg-secondary)', padding: '16px', borderRadius: '16px', marginBottom: '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    
-                    {/* Search & View Mode */}
-                    <div style={{ display: 'flex', gap: '12px' }}>
-                      <div style={{ flex: 1, position: 'relative' }}>
-                        <div style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}>
-                          <Search size={16} />
-                        </div>
-                        <input
-                          type="text"
-                          className="input-field"
-                          placeholder="Search expenses..."
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          style={{ paddingLeft: '36px', width: '100%' }}
-                        />
-                      </div>
-                      <div style={{ display: 'flex', background: 'var(--bg-card)', borderRadius: '12px', padding: '4px', border: '1px solid var(--border-subtle)' }}>
-                        <button onClick={() => setViewMode('comfortable')} style={{ padding: '6px 10px', borderRadius: '8px', background: viewMode === 'comfortable' ? 'rgba(108, 92, 231, 0.1)' : 'transparent', color: viewMode === 'comfortable' ? 'var(--accent-primary)' : 'var(--text-muted)', border: 'none', cursor: 'pointer' }}>
-                          <LayoutGrid size={18} />
-                        </button>
-                        <button onClick={() => setViewMode('compact')} style={{ padding: '6px 10px', borderRadius: '8px', background: viewMode === 'compact' ? 'rgba(108, 92, 231, 0.1)' : 'transparent', color: viewMode === 'compact' ? 'var(--accent-primary)' : 'var(--text-muted)', border: 'none', cursor: 'pointer' }}>
-                          <List size={18} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Filters & Sorting */}
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                      <div style={{ flex: '1 1 140px', minWidth: '140px' }}>
-                        <CustomSelect
-                          value={labelFilter}
-                          onChange={setLabelFilter}
-                          options={[
-                            { value: 'All', label: 'All Labels' },
-                            ...(group.labels || []).map((l: string) => ({ value: l, label: l }))
-                          ]}
-                        />
-                      </div>
-                      <div style={{ flex: '1 1 140px', minWidth: '140px' }}>
-                        <CustomSelect
-                          value={memberFilter}
-                          onChange={setMemberFilter}
-                          options={[
-                            { value: 'All', label: 'Any Member' },
-                            ...members.map((m: any) => ({ value: m.id, label: getMemberName(m.id) }))
-                          ]}
-                        />
-                      </div>
-
-                      <div style={{ flex: '1 1 140px', minWidth: '140px' }}>
-                        <CustomSelect
-                          value={timeFilter}
-                          onChange={setTimeFilter}
-                          options={[
-                            { value: 'All Time', label: 'All Time' },
-                            { value: 'This Month', label: 'This Month' },
-                            { value: 'Previous Month', label: 'Previous Month' },
-                            { value: 'Last 4 months', label: 'Last 4 months' },
-                            { value: 'Last 6 Months', label: 'Last 6 Months' },
-                            { value: 'Last 12 months', label: 'Last 12 months' }
-                          ]}
-                        />
-                      </div>
-                      <div style={{ flex: '1 1 140px', minWidth: '140px' }}>
-                        <CustomSelect
-                          value={sortBy}
-                          onChange={setSortBy}
-                          options={[
-                            { value: 'date-desc', label: 'Expense Date (Newest)' },
-                            { value: 'date-asc', label: 'Expense Date (Oldest)' },
-                            { value: 'created-desc', label: 'Date Added (Newest)' },
-                            { value: 'created-asc', label: 'Date Added (Oldest)' },
-                            { value: 'amount-desc', label: 'Highest Amount' },
-                            { value: 'amount-asc', label: 'Lowest Amount' }
-                          ]}
-                        />
-                      </div>
-                    </div>
-
-                  </div>
-                )}
-                {processedExpenses.length === 0 ? (
-                  <div className="card" style={{ textAlign: 'center', padding: '80px 32px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px', color: 'var(--text-secondary)' }}>
-                      <AnimatedIcon animationType="hover-bounce"><Receipt size={56} color="currentColor" /></AnimatedIcon>
-                    </div>
-                    <h3 style={{ fontWeight: 800, fontSize: '20px', marginBottom: '8px', color: 'white' }}>
-                      {expenses.length === 0 ? 'No expenses yet' : 'No expenses match filter'}
-                    </h3>
-                    <p style={{ color: 'var(--text-secondary)', fontSize: '15px', marginBottom: '32px' }}>
-                      {expenses.length === 0 ? 'Add your first expense to start tracking who owes what.' : 'Try changing or removing the label filter.'}
-                    </p>
-                    {expenses.length === 0 && (
-                      <button className="btn-primary" onClick={openNewExpense} style={{ padding: '12px 24px', fontSize: '15px' }}>
-                        + Add First Expense
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    {processedExpenses.map((expense: any) => (
-                      <ExpenseCard
-                        key={expense.id}
-                        expense={expense}
-                        group={group}
-                        members={members}
-                        currencySymbol={currencySymbol}
-                        getMemberName={getMemberName}
-                        currentMemberId={currentMemberId}
-                        currentRole={currentRole}
-                        viewMode={viewMode}
-                        onEdit={(exp) => { setExpenseToEdit(exp); setShowAddExpense(true); }}
-                        onDelete={handleDeleteExpense}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'members' && (
-              <MembersPanel
-                group={group}
-                members={accessRows}
-                currentRole={currentRole}
-              />
-            )}
-
-            {activeTab === 'maid' && (
-              <MaidDashboard
-                groupId={group.id}
-                members={members}
-                currentUserId={currentUserId}
-                currentMemberId={currentMemberId}
-                currentRole={currentRole}
-                currencySymbol={currencySymbol}
-              />
-            )}
-
-            {activeTab === 'cylinder' && (
-              <div className="animate-fade-in">
-                <CylinderDashboard
-                  groupId={group.id}
-                  recurringExpenses={recurringExpenses}
-                  expenses={expenses}
-                  currencySymbol={currencySymbol}
-                  currentRole={currentRole}
-                  currentUserId={currentUserId}
-                  onManage={() => setShowManageRecurring(true)}
-                  onSettleCylinder={(cylinderTemplate) => {
-                    const todayDateStr = new Date().toLocaleDateString('en-CA');
-                    setRecurringToPay({ template: cylinderTemplate, cycleDateStr: todayDateStr });
-                    setShowAddExpense(true);
-                  }}
-                />
-              </div>
-            )}
-
-            {activeTab === 'audit' && (
-              <AuditLogViewer
-                groupId={group.id}
-                getMemberName={getMemberName}
-                currencySymbol={currencySymbol}
-              />
-            )}
-
-            {activeTab === 'settings' && (
-              <GroupSettings
-                group={group}
-                currentRole={currentRole}
-              />
-            )}
-          </div>
+          {portrait !== null ? <>
+            <FacePicker value={portrait} onChange={setPortrait} />
+            <button className="btn-primary" onClick={() => {
+              if (rememberPortrait(selected.faceKey,portrait)) setPortrait(null);
+              else { setPersonId(''); setErrorAlert('Browser storage is unavailable.'); }
+            }}>Save on this browser</button>
+          </> : <>
+            {figures(selected.id)}
+            {settlements.filter(s => s.from_member === personId || s.to_member === personId).map(s =>
+              <div key={s.id} className="between">
+                <span>{getMemberName(s.from_member)} → {getMemberName(s.to_member)}<small>{new Date(s.settled_at).toLocaleDateString('en-GB')}</small></span>
+                <strong>{format(Number(s.amount))}</strong>
+              </div>)}
+            <button className="btn-primary" onClick={() => showExpenses(selected.id)}>View expenses</button>
+            <button className="btn-secondary" onClick={() => { setEditor(personId); changeTab('members'); }}>Edit member</button>
+          </>}
         </div>
-
-        {/* Right Column (Balances Widget) */}
-        <div style={{ position: 'sticky', top: 'calc(var(--header-height) + 32px)' }}>
-          <div className="card" style={{ padding: '24px', boxShadow: 'var(--shadow-md)' }}>
-            <h3 style={{ fontSize: '18px', fontWeight: 800, marginBottom: '24px', color: 'white', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <AnimatedIcon animationType="hover-bounce"><Scale size={20} color="currentColor" /></AnimatedIcon> Balance Summary
-            </h3>
-            <BalanceSummary
-              members={members}
-              netBalances={netBalances}
-              simplifiedDebts={simplifiedDebts}
-              currencySymbol={currencySymbol}
-              getMemberName={getMemberName}
-              currentMemberId={currentMemberId}
-              onSettleUp={() => setShowSettleUp(true)}
-            />
-          </div>
-        </div>
-      </div>
+      </Sheet>}
 
       {/* Modals */}
       {showAddExpense && (
@@ -613,8 +555,12 @@ export default function GroupView({
           currencySymbol={currencySymbol}
           currentMemberId={currentMemberId}
           initialData={expenseToEdit}
-          groupLabels={group.labels || []}
-          recurringExpenses={recurringExpenses}
+          groupLabels={Array.from(new Set<string>([
+            ...(group.labels || []).filter((l: string) => !isTrackingTemplate(l)),
+            ...(expenseToEdit?.labels ?? []),
+            ...(recurringToPay ? ['Scheduled Expense'] : []),
+          ]))}
+          recurringExpenses={templates.filter(t => !isTrackingTemplate(t.name) || t.id === expenseToEdit?.recurring_expense_id)}
           recurringTemplate={recurringToPay?.template}
           cycleDateStr={recurringToPay?.cycleDateStr}
           onClose={() => {
@@ -690,7 +636,7 @@ function GroupSettings({ group, currentRole }: { group: any; currentRole: string
   };
 
   return (
-    <div className="animate-fade-in" style={{ maxWidth: '600px' }}>
+    <div className="animate-fade-in sub-panel">
       <div className="card" style={{ marginBottom: '16px' }}>
         <h3 style={{ fontWeight: 700, fontSize: '16px', marginBottom: '16px' }}>Invite Code</h3>
         <div style={{

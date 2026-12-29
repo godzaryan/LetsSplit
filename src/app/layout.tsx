@@ -1,15 +1,22 @@
+import localFont from "next/font/local";
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  viewportFit: "cover",
+  themeColor: "#ece6ff",
 };
 import "./globals.css";
 import GlobalLoader from "@/components/ui/GlobalLoader";
 import Footer from "@/components/ui/Footer";
+
+const geist = localFont({
+  src: "../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2",
+  variable: "--geist",
+  weight: "100 900",
+});
 
 export const metadata: Metadata = {
   title: "LetsSplit — Smart Group Expense Manager",
@@ -35,7 +42,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" className={geist.variable}>
       <head>
         <Script 
           async 

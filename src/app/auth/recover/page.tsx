@@ -1,5 +1,6 @@
 'use client';
 
+import { Face } from '@/components/ui/Faces';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
@@ -94,7 +95,8 @@ export default function Recovery() {
     }
   }
 
-  return <main className="card" style={{ margin: '10vh auto', maxWidth: 480, padding: 28 }}>
+  return <main className="card auth-card" style={{ margin: '10vh auto', maxWidth: 480, padding: 28 }}>
+    <div className="welcome-faces">{[0,1,2,3].map(i => <Face key={i} index={i} large />)}</div>
     <h1>Workspace recovery</h1>
     {ready && <p>{identity?.guest ? 'Save access to this guest by verifying an email address.' : identity ? 'Your workspace is saved on this device. Recover it elsewhere with your verified email.' : 'Use the email from your previous LetsSplit workspace, including Google accounts.'}</p>}
     {identity?.email && <p>{identity.email}</p>}

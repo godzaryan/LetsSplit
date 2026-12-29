@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import AnimatedIcon from '../ui/AnimatedIcon';
-import { Receipt, Paperclip, Pencil, Trash2 } from 'lucide-react';
+import { money } from '@/lib/display';
+import { Face } from '../ui/Faces';
+import { Receipt, Paperclip, Pencil, Trash2, ChevronRight, ShoppingBasket, Zap, House, Utensils } from 'lucide-react';
 
 interface ExpenseCardProps {
   expense: any;
@@ -61,208 +62,45 @@ export default function ExpenseCard({
     expense.created_by === currentMemberId ||
     isPayer;
 
-  return (
-    <div
-      className="card"
-      style={{
-        cursor: 'pointer',
-        padding: viewMode === 'compact' ? '12px 16px' : '16px 20px',
-        transition: 'all 0.2s ease',
-      }}
-      onClick={() => setExpanded(!expanded)}
-    >
-      {/* Main row */}
-      {viewMode === 'compact' ? (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
-            <div style={{ width: '32px', height: '32px', borderRadius: '10px', background: 'var(--bg-hover)', border: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', flexShrink: 0 }}>
-              <Receipt size={16} color="currentColor" />
-            </div>
-            <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-              <span style={{ fontWeight: 700, fontSize: '14px', color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{expense.description}</span>
-              <div style={{ display: 'flex', gap: '8px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                <span>{new Date(expense.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>
-                <span>•</span>
-                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{payerDisplay} paid</span>
-              </div>
-            </div>
-          </div>
-          <div style={{ textAlign: 'right', flexShrink: 0 }}>
-            <div style={{ fontWeight: 800, fontSize: '14px', color: 'var(--text-primary)' }}>{currencySymbol}{Number(expense.total_amount).toFixed(2)}</div>
-          </div>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: 1, minWidth: 0 }}>
-          {/* Icon */}
-          <div style={{
-            width: '48px',
-            height: '48px',
-            borderRadius: '16px',
-            background: 'var(--bg-hover)',
-            border: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--text-secondary)',
-            flexShrink: 0,
-            boxShadow: 'inset 0 0 10px rgba(230,0,0,0.05)',
-          }}>
-            <AnimatedIcon animationType="rotate"><Receipt size={24} color="currentColor" /></AnimatedIcon>
-          </div>
-
-          <div style={{ minWidth: 0 }}>
-            <p style={{
-              fontWeight: 700,
-              fontSize: '15px',
-              marginBottom: '4px',
-              overflowWrap: 'break-word',
-              color: 'var(--text-primary)',
-            }}>
-              {expense.description}
-            </p>
-            {expense.labels && expense.labels.length > 0 && (
-              <div style={{ display: 'flex', gap: '6px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                {expense.labels.map((label: string) => (
-                  <span key={label} style={{
-                    fontSize: '10px',
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                    background: 'var(--bg-card)',
-                    border: '1px solid var(--border-subtle)',
-                    color: 'var(--text-secondary)'
-                  }}>
-                    #{label}
-                  </span>
-                ))}
-              </div>
-            )}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>
-              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                Paid by <strong style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{payerDisplay}</strong>
-              </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  {new Date(expense.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                </span>
-                <span style={{
-                  padding: '2px 8px',
-                  borderRadius: '6px',
-                  background: 'rgba(230,0,0,0.1)',
-                  fontSize: '11px',
-                  color: 'var(--accent-primary-light)',
-                  fontWeight: 600,
-                  border: '1px solid rgba(230,0,0,0.15)',
-                }}>
-                  {splitTypeLabels[expense.split_type] || expense.split_type}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: '16px' }}>
-          <p style={{ fontWeight: 800, fontSize: '18px', color: 'var(--text-primary)' }}>
-            {currencySymbol}{Number(expense.total_amount).toFixed(2)}
-          </p>
-        </div>
-        </div>
-      )}
-
-      {/* Expanded details */}
-      {expanded && (
-        <div style={{
-          marginTop: '16px',
-          paddingTop: '16px',
-          borderTop: '1px solid var(--border-subtle)',
-        }}>
-          {/* Payers */}
-          <div style={{ marginBottom: '12px' }}>
-            <p style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px', fontWeight: 600 }}>
-              Paid by
-            </p>
-            {payers.map((p: any) => (
-              <div key={p.id} style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '4px 0',
-                fontSize: '13px',
-              }}>
-                <span style={{ color: 'var(--text-secondary)' }}>{getMemberName(p.member_id)}</span>
-                <span style={{ fontWeight: 600 }}>{currencySymbol}{Number(p.amount_paid).toFixed(2)}</span>
-              </div>
-            ))}
-          </div>
-
-          {/* Splits */}
-          <div>
-            <p style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px', fontWeight: 600 }}>
-              Split between
-            </p>
-            {splits.map((s: any) => (
-              <div key={s.id} style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '4px 0',
-                fontSize: '13px',
-              }}>
-                <span style={{
-                  color: s.member_id === currentMemberId ? 'var(--text-primary)' : 'var(--text-secondary)',
-                  fontWeight: s.member_id === currentMemberId ? 600 : 400,
-                }}>
-                  {getMemberName(s.member_id)}
-
-                </span>
-                <span style={{ fontWeight: 500 }}>
-                  {currencySymbol}{Number(s.amount_owed).toFixed(2)}
-                  {expense.split_type === 'percentage' && s.percentage && (
-                    <span style={{ color: 'var(--text-muted)', marginLeft: '4px' }}>({s.percentage}%)</span>
-                  )}
-                  {expense.split_type === 'shares' && s.shares && (
-                    <span style={{ color: 'var(--text-muted)', marginLeft: '4px' }}>({s.shares} shares)</span>
-                  )}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          {/* Receipt link */}
-          {expense.receipt_url && (
-            <div style={{ marginTop: '12px' }}>
-              <a
-                href={`/api/receipts/${expense.id}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  fontSize: '12px',
-                  color: 'var(--accent-primary-light)',
-                  textDecoration: 'none',
-                }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <AnimatedIcon animationType="hover-bounce"><Paperclip size={14} color="currentColor" /></AnimatedIcon> View Receipt
-              </a>
-            </div>
-          )}
-
-          {canModify && (
-            <div style={{ display: 'flex', gap: '8px', marginTop: '16px', paddingTop: '16px', borderTop: '1px solid var(--border-subtle)' }}>
-              <button 
-                onClick={(e) => { e.stopPropagation(); onEdit?.(expense); }}
-                className="btn-secondary" 
-                style={{ flex: 1, padding: '8px', fontSize: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                <AnimatedIcon animationType="hover-bounce"><Pencil size={14} color="currentColor" /></AnimatedIcon> Edit Expense
-              </button>
-              <button 
-                onClick={(e) => { e.stopPropagation(); onDelete?.(expense.id); }}
-                className="btn-secondary" 
-                style={{ flex: 1, padding: '8px', fontSize: '13px', color: 'var(--accent-danger)', borderColor: 'rgba(230,0,0,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                <AnimatedIcon animationType="hover-bounce"><Trash2 size={14} color="currentColor" /></AnimatedIcon> Delete
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  const category = [expense.description, ...expense.labels ?? []].join(' ').toLowerCase();
+  const Icon = /grocer|market/.test(category) ? ShoppingBasket : /rent|house/.test(category) ? House :
+    /food|dinner|lunch|restaurant/.test(category) ? Utensils : /electric|utilities|wifi/.test(category) ? Zap : Receipt;
+  const date = new Date(expense.date + 'T00:00:00');
+  const person = (id: string) => {
+    const member = members.find(m => m.id === id);
+    return <span className="row">{member && <Face index={member.faceIndex} storageKey={member.faceKey} />}{getMemberName(id)}</span>;
+  };
+  return <article className={`entry ${expanded ? 'expanded' : ''} ${viewMode}`}>
+    <button className="entry-line" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <span className={`entry-icon ${Icon === ShoppingBasket ? 'mint' : Icon === Utensils ? 'peach' : Icon === House ? 'blue' : ''}`}><Icon size={19} /></span>
+      <span className="entry-text">
+        <strong>{expense.description}{expense.receipt_url && <Paperclip size={13} />}</strong>
+        <small>{payerDisplay} paid · {date.toLocaleDateString('en-GB', {day:'numeric',month:'short',year:expanded ? 'numeric' : undefined})}</small>
+      </span>
+      <strong>{money(currencySymbol, Number(expense.total_amount))}</strong>
+      <ChevronRight size={16} />
+    </button>
+    {expanded && <div className="entry-details">
+      <div><h3>Paid by</h3>
+        {payers.map((p: {member_id: string; amount_paid: number}) => <div className="between" key={p.member_id}>
+          {person(p.member_id)}<b>{money(currencySymbol, Number(p.amount_paid))}</b>
+        </div>)}
+      </div>
+      <div><h3>{splitTypeLabels[expense.split_type] || expense.split_type} split</h3>
+        {splits.map((s: {member_id: string; amount_owed: number; percentage?: number; shares?: number}) => <div className="between" key={s.member_id}>
+          {person(s.member_id)}<b>
+            {expense.split_type === 'percentage' && `${s.percentage}% · `}
+            {expense.split_type === 'shares' && `${s.shares} shares · `}
+            {money(currencySymbol, Number(s.amount_owed))}
+          </b>
+        </div>)}
+      </div>
+      <div className="actions">
+        {expense.labels?.map((label: string) => <span className="tag" key={label}>{label}</span>)}
+        {expense.receipt_url && <a className="btn-secondary" href={`/api/receipts/${expense.id}`} rel="noopener noreferrer" target="_blank"><Paperclip size={15} />Receipt</a>}
+        {canModify && onEdit && <button className="btn-secondary" onClick={() => onEdit(expense)}><Pencil size={15} />Edit</button>}
+        {canModify && onDelete && <button className="btn-secondary danger" onClick={() => onDelete(expense.id)}><Trash2 size={15} />Delete</button>}
+      </div>
+    </div>}
+  </article>;
 }

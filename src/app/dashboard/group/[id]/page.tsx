@@ -45,7 +45,7 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
   }
 
   // Fetch regular expenses (ignore scheduled ones from the P2P ledger)
-  const { data: expenses } = await supabase
+  const { data: expenses, error: expenseError } = await supabase
     .from('expenses')
     .select(`
       id,
@@ -73,14 +73,14 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
     .order('created_at', { ascending: false });
 
   // Fetch settlements
-  const { data: settlements } = await supabase
+  const { data: settlements, error: settlementError } = await supabase
     .from('settlements')
     .select('*')
     .eq('group_id', groupId)
     .order('settled_at', { ascending: false });
 
   // Fetch recurring/scheduled expenses and their payments
-  const { data: recurringExpenses } = await supabase
+  const { data: recurringExpenses, error: billError } = await supabase
     .from('recurring_expenses')
     .select(`
       id,
@@ -102,13 +102,13 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
     .eq('group_id', groupId)
     .eq('is_active', true);
 
-  // Get current user's membership
-  const currentMember = members?.find((m: any) => m.user_id === user.id);
-
-  if (!currentMember) redirect('/dashboard');
+  // Do not render zero balances when part of the ledger failed to load.
+  if (expenseError || settlementError) throw expenseError ?? settlementError;
+  const currentMember = currentUserMember;
 
   return (
     <GroupView
+      key={groupId}
       group={group}
       members={(members || []).map(m => ({
         ...m,
@@ -117,6 +117,7 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
       }))}
       expenses={expenses || []}
       recurringExpenses={recurringExpenses || []}
+      billsUnavailable={!!billError}
       settlements={settlements || []}
       currentUserId={user.id}
       currentMemberId={currentMember.id}

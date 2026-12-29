@@ -1,431 +1,232 @@
 'use client';
 
-import { createClient } from '@/lib/supabase/client';
+import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { Home, Zap, Users, Droplets, Wifi, Flame, ChevronRight, ChevronLeft, X } from 'lucide-react';
-import CustomSelect from '../ui/CustomSelect';
-import { useLockBodyScroll } from '@/hooks/useLockBodyScroll';
+import { Check, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { money, symbolFor } from '@/lib/display';
+import { Face, FacePicker, portraitCount, rememberPortrait } from '../ui/Faces';
+import Sheet from '../ui/Sheet';
+
+const steps = ['Name your group', 'Who’s splitting?', 'Regular bills', 'Review your group'];
+const bills = [
+  { name: 'Rent', cycle: 'monthly' },
+  { name: 'Security Deposit', cycle: 'one-time' },
+  { name: 'Electricity Bill', cycle: 'monthly', variable: true },
+  { name: 'Water Bill', cycle: 'monthly', variable: true },
+  { name: 'WiFi Bill', cycle: 'monthly' },
+];
+type Person = { name: string; face: number };
 
 export default function GroupOnboardingWizard({ onClose }: { onClose: () => void }) {
-  useLockBodyScroll();
-  const [step, setStep] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
   const router = useRouter();
-  const supabase = createClient();
-
-  // Step 1: Basics
+  const [step, setStep] = useState(0);
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState('INR');
+  const [people, setPeople] = useState<Person[]>([{ name: '', face: 0 }]);
+  const [index, setIndex] = useState(0);
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [incomplete, setIncomplete] = useState('');
+  const [discard, setDiscard] = useState(false);
+  const saving = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  const stepHeading = useRef<HTMLDivElement>(null);
+  const person = people[index];
+  const roster = people.filter(p => p.name.trim());
+  const duplicate = new Set(roster.map(p => p.name.trim().toLowerCase())).size !== roster.length;
+  const enabled = bills.filter(b => b.name in amounts);
+  const symbol = symbolFor(currency);
 
-  // Step 2: Rent & Security
-  const [rentEnabled, setRentEnabled] = useState(true);
-  const [rentAmount, setRentAmount] = useState('');
-  const [rentCycleDate, setRentCycleDate] = useState('01');
-  const [securityEnabled, setSecurityEnabled] = useState(false);
-  const [securityAmount, setSecurityAmount] = useState('');
+  function updatePerson(change: Partial<Person>) {
+    setPeople(people.map((p, i) => i === index ? { ...p, ...change } : p));
+  }
 
-  // Step 3: Utilities
-  const [elecEnabled, setElecEnabled] = useState(true);
-  const [elecCycleDate, setElecCycleDate] = useState('05');
-  const [waterEnabled, setWaterEnabled] = useState(false);
-  const [waterCycleDate, setWaterCycleDate] = useState('05');
-  const [wifiEnabled, setWifiEnabled] = useState(false);
-  const [wifiAmount, setWifiAmount] = useState('');
-  const [wifiCycleDate, setWifiCycleDate] = useState('01');
-
-  // Step 4: Maid
-  const [maidEnabled, setMaidEnabled] = useState(false);
-  const [maidName, setMaidName] = useState('');
-  const [maidSalary, setMaidSalary] = useState('');
-  const [maidPaymentType, setMaidPaymentType] = useState('fixed'); // 'fixed' or 'daily'
-  const [maidHolidays, setMaidHolidays] = useState('2');
-  const [maidStartDate, setMaidStartDate] = useState(new Date().toISOString().split('T')[0]);
-
-  // Step 5: Cylinder
-  const [cylinderEnabled, setCylinderEnabled] = useState(false);
-  const [cylinderPrice, setCylinderPrice] = useState('');
-  const [cylinderStartDate, setCylinderStartDate] = useState(new Date().toISOString().split('T')[0]);
-
-  const handleNext = () => setStep(s => Math.min(s + 1, 5));
-  const handleBack = () => setStep(s => Math.max(s - 1, 1));
-
-  const handleFinish = async () => {
-    if (!name.trim()) return;
-    setLoading(true);
+  function move(next: number) {
     setError('');
+    setStep(next);
+    requestAnimationFrame(() => {
+      stepHeading.current?.closest('dialog')?.scrollTo(0, 0);
+      stepHeading.current?.focus({ preventScroll: true });
+    });
+  }
 
+  function close() {
+    if (busy) return;
+    if (!incomplete && (name.trim() || roster.length || enabled.length)) setDiscard(true);
+    else onClose();
+  }
+
+  function openGroup(id: string) {
+    onClose();
+    router.push(`/dashboard/group/${id}`);
+    router.refresh();
+  }
+
+  async function createGroup() {
+    if (saving.current || !name.trim() || duplicate || incomplete) return;
+    saving.current = true;
+    setBusy(true);
+    setError('');
+    let created = '';
+    let ownerSaved = false;
+    let peopleSaved = false;
+    let portraitsSaved = true;
     try {
+      const supabase = createClient();
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Not authenticated');
-
-      // 1. Create Group
-      const { data: group, error: groupError } = await supabase
-        .from('groups')
-        .insert({
-          name: name.trim(),
-          currency,
-          created_by: user.id,
-          labels: ['Rent', 'Utilities', 'Groceries', 'Food', 'Maid', 'Cylinder'],
-        })
-        .select()
-        .single();
+      if (!user) throw new Error('Open your workspace again to finish setup.');
+      const { data: group, error: groupError } = await supabase.from('groups').insert({
+        name: name.trim(), currency, created_by: user.id,
+        labels: ['Rent', 'Utilities', 'Groceries', 'Food'],
+      }).select('id').single();
       if (groupError) throw groupError;
+      created = group.id;
 
-      const groupId = group.id;
-      const todayDate = new Date();
-      const currentYMD = todayDate.toISOString().split('T')[0];
-      const startOfMonth = new Date(todayDate.getFullYear(), todayDate.getMonth(), 1).toISOString().split('T')[0];
+      // The owner is an access row. Only the people explicitly listed below enter splits.
+      const { data: owner, error: ownerError } = await supabase.from('group_members').insert({
+        group_id: created, user_id: user.id, role: 'owner', added_by: user.id,
+      }).select().single();
+      if (ownerError) throw ownerError;
+      ownerSaved = true;
 
-      // 2. Add Member
-      const { data: memberData, error: memberError } = await supabase
-        .from('group_members')
-        .insert({ group_id: groupId, user_id: user.id, role: 'owner', added_by: user.id })
-        .select()
-        .single();
-      if (memberError) throw memberError;
-
-      const memberId = memberData.id;
-
-      // 3. Create Rent & Security
-      const recurringToInsert = [];
-      if (rentEnabled && rentAmount) {
-        recurringToInsert.push({
-          group_id: groupId, name: 'Rent', amount: parseFloat(rentAmount), cycle: 'monthly', start_date: startOfMonth, created_by: memberId
-        });
+      if (roster.length) {
+        const rows = roster.map(p => ({
+          group_id: created, ghost_name: p.name.trim(), is_ghost: true, status: 'approved',
+          role: 'member', added_by: user.id,
+        }));
+        const { data, error: rosterError } = await supabase.from('group_members').insert(rows).select('id,ghost_name');
+        if (rosterError) throw rosterError;
+        for (const row of data ?? []) {
+          const choice = roster.find(p => p.name.trim() === row.ghost_name);
+          if (choice && !rememberPortrait(`${user.id}.${row.id}`, choice.face)) portraitsSaved = false;
+        }
       }
-      if (securityEnabled && securityAmount) {
-        recurringToInsert.push({
-          group_id: groupId, name: 'Security Deposit', amount: parseFloat(securityAmount), cycle: 'one-time', start_date: currentYMD, created_by: memberId
-        });
-      }
+      peopleSaved = true;
 
-      // 4. Create Utilities
-      if (elecEnabled) {
-        recurringToInsert.push({
-          group_id: groupId, name: 'Electricity Bill', amount: 0, cycle: 'monthly', start_date: startOfMonth, created_by: memberId
-        });
+      if (enabled.length) {
+        const today = new Date();
+        const month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+        const { error: billError } = await supabase.from('recurring_expenses').insert(enabled.map(b => ({
+          group_id: created, name: b.name, cycle: b.cycle, amount: b.variable ? 0 : Number(amounts[b.name]),
+          start_date: month + (b.cycle === 'monthly' ? '-01' : '-' + String(today.getDate()).padStart(2, '0')),
+          created_by: owner.id,
+        })));
+        if (billError) throw billError;
       }
-      if (waterEnabled) {
-        recurringToInsert.push({
-          group_id: groupId, name: 'Water Bill', amount: 0, cycle: 'monthly', start_date: startOfMonth, created_by: memberId
-        });
+      if (!portraitsSaved) {
+        setIncomplete(created);
+        setError('Group saved. This browser blocked portrait storage. You can choose the pictures again from People.');
+        setBusy(false);
+        return;
       }
-      if (wifiEnabled && wifiAmount) {
-        recurringToInsert.push({
-          group_id: groupId, name: 'WiFi Bill', amount: parseFloat(wifiAmount), cycle: 'monthly', start_date: startOfMonth, created_by: memberId
-        });
+      openGroup(created);
+    } catch (err) {
+      // Never resubmit a completed group insert when a later setup action fails.
+      if (created) {
+        setIncomplete(ownerSaved ? created : 'owner');
+        setError(!ownerSaved ? 'The group was created, but access could not be confirmed. Check My groups before trying again.'
+          : peopleSaved ? 'Group created. Check Bills to finish adding your scheduled payments.'
+          : 'Group created. Check People before adding any missing members or bills.');
+        router.refresh();
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not create the group. Check your connection and try again.');
+        saving.current = false;
       }
-
-      if (recurringToInsert.length > 0) {
-        const { error: reqErr } = await supabase.from('recurring_expenses').insert(recurringToInsert);
-        if (reqErr) throw reqErr;
-      }
-
-      // 5. Create Maid
-      if (maidEnabled && maidName) {
-        const { error: maidErr } = await supabase.from('maids').insert({
-          group_id: groupId,
-          name: maidName.trim(),
-          monthly_salary: parseFloat(maidSalary || '0'),
-          allowed_holidays_per_month: maidPaymentType === 'daily' ? -1 : parseInt(maidHolidays || '0'),
-          joined_date: maidStartDate,
-          is_active: true
-        });
-        if (maidErr) throw maidErr;
-      }
-
-      // 6. Create Cylinder
-      if (cylinderEnabled) {
-        const { error: cylErr } = await supabase.from('cylinders').insert({
-          group_id: groupId,
-          price: parseFloat(cylinderPrice || '0'),
-          start_date: cylinderStartDate,
-          added_by: user.id,
-          status: 'active'
-        });
-        if (cylErr) throw cylErr;
-      }
-
-      onClose();
-      router.push(`/dashboard/group/${groupId}`);
-      router.refresh();
-
-    } catch (err: any) {
-      setError(err.message || 'Failed to setup group');
-      setLoading(false);
+      setBusy(false);
     }
-  };
+  }
 
-  return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200, padding: '20px', backdropFilter: 'blur(4px)' }}>
-      <div className="glass animate-fade-in" style={{ width: '100%', maxWidth: '600px', maxHeight: '90vh', overflowY: 'auto', borderRadius: '20px', padding: '32px' }}>
-        
-        {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-          <div>
-            <h2 style={{ fontSize: '24px', fontWeight: 700 }}>Flatmate Setup</h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '4px' }}>
-              Step {step} of 5: {
-                step === 1 ? 'The Basics' :
-                step === 2 ? 'Rent & Deposit' :
-                step === 3 ? 'Utilities' :
-                step === 4 ? 'Maid Services' : 'Cooking Gas (Cylinder)'
-              }
-            </p>
+  return <Sheet title={discard ? 'Discard setup?' : 'New group'} onClose={close} busy={busy} className="wizard">
+    {discard ? <div className="stack">
+      <p>Your group hasn’t been saved yet.</p>
+      <button className="btn-primary" onClick={() => setDiscard(false)}>Keep editing</button>
+      <button className="btn-secondary danger" onClick={onClose}>Discard</button>
+    </div> : <>
+      <div className="progress" aria-hidden="true">{steps.map((s, i) => <span key={s} data-lit={i <= step} />)}</div>
+      <form onSubmit={e => { e.preventDefault(); if (step < 3) move(step + 1); else void createGroup(); }}>
+        <div key={step} className="step stack">
+          <div className="step-heading" ref={stepHeading} tabIndex={-1} aria-live="polite">
+            <small>Step {step + 1} of 4</small>
+            <h3>{steps[step]}</h3>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-            <X size={24} />
-          </button>
+          {step === 0 && <>
+            <div className="welcome-faces" aria-hidden="true">{[0,1,2,3].map(i => <Face key={i} index={i} large />)}</div>
+            <label>Group name<input className="input-field" required maxLength={100} placeholder="Flat 302" value={name} onChange={e => setName(e.target.value)} /></label>
+            <label>Currency<select className="input-field" value={currency} onChange={e => setCurrency(e.target.value)}>
+              <option value="INR">₹ Indian rupee</option><option value="USD">$ US dollar</option><option value="EUR">€ Euro</option>
+            </select></label>
+          </>}
+          {step === 1 && <>
+            <p>Add everyone who shares expenses, including yourself. You can invite people to access the group later.</p>
+            <div className="people-chips">
+              {people.map((p, i) => <button key={i} type="button" aria-pressed={i === index} onClick={() => setIndex(i)}>
+                <Face index={p.face} /><span>{p.name.trim() || `Person ${i + 1}`}</span>
+              </button>)}
+              <button type="button" disabled={!person.name.trim() || duplicate} onClick={() => {
+                const empty = people.findIndex(p => !p.name.trim());
+                if (empty >= 0) setIndex(empty);
+                else {
+                  const face = Array.from({length: portraitCount}, (_, i) => i).find(n => !people.some(p => p.face === n)) ?? 0;
+                  setPeople([...people, {name: '', face}]);
+                  setIndex(people.length);
+                }
+                input.current?.focus();
+              }}><Plus size={16} />Add person</button>
+            </div>
+            <div className="row">
+              <input className="input-field" aria-label="Person’s name" ref={input} placeholder="Enter a name" maxLength={100} value={person.name}
+                onChange={e => updatePerson({ name: e.target.value })} />
+              {people.length > 1 && <button type="button" className="round" aria-label="Remove person" onClick={() => {
+                setPeople(people.filter((_, i) => i !== index)); setIndex(Math.max(0, index - 1));
+              }}><X size={18} /></button>}
+            </div>
+            {duplicate && <p className="danger" role="alert">Give each person a distinct name so payments are clear.</p>}
+            <FacePicker key={index} value={person.face} onChange={face => updatePerson({ face })} />
+            <small>Portrait choices are saved on this browser.</small>
+          </>}
+          {step === 2 && <>
+            <p>Optional. Pick bills to track. You can add or change these later.</p>
+            <div>{bills.map(bill => <div className="bill-option" key={bill.name}>
+              <label className="row">
+                <input type="checkbox" checked={bill.name in amounts} onChange={e => {
+                  const next = {...amounts};
+                  if (e.target.checked) next[bill.name] = '';
+                  else delete next[bill.name];
+                  setAmounts(next);
+                }} />
+                <span>{bill.name}<small>{bill.cycle === 'monthly' ? 'Monthly' : 'One time'}{bill.variable ? ' · Enter amount when paid' : ''}</small></span>
+              </label>
+              {bill.name in amounts && !bill.variable && <input type="number" className="input-field" inputMode="decimal" min="0.01" step="0.01"
+                aria-label={bill.name + ' amount'} required placeholder={symbol + ' 0.00'} value={amounts[bill.name]}
+                onChange={e => setAmounts({...amounts, [bill.name]: e.target.value})} />}
+            </div>)}</div>
+          </>}
+          {step === 3 && <>
+            <div className="review">
+              <button type="button" disabled={busy || !!incomplete} onClick={() => move(0)}>{name.trim()} · {currency}<ChevronRight size={17} /></button>
+              <button type="button" disabled={busy || !!incomplete} onClick={() => move(1)}>People ({roster.length})<ChevronRight size={17} /></button>
+              {roster.map(p => <div key={p.name} className="row"><Face index={p.face} />{p.name}</div>)}
+              {!roster.length && <p>Add people later from your group.</p>}
+              <button type="button" disabled={busy || !!incomplete} onClick={() => move(2)}>Bills ({enabled.length})<ChevronRight size={17} /></button>
+              {enabled.map(b => <div key={b.name} className="between">{b.name}<strong>{b.variable ? 'Variable' : money(symbol, Number(amounts[b.name]))}</strong></div>)}
+            </div>
+          </>}
         </div>
-
-        {/* Progress bar */}
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '32px' }}>
-          {[1,2,3,4,5].map(i => (
-            <div key={i} style={{ flex: 1, height: '4px', borderRadius: '2px', background: i <= step ? 'var(--accent-primary)' : 'rgba(255,255,255,0.1)' }} />
-          ))}
-        </div>
-
-        <div style={{ minHeight: '300px' }}>
-          {step === 1 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', animation: 'fadeIn 0.3s' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>
-                <div style={{ padding: '12px', background: 'rgba(108, 92, 231, 0.1)', borderRadius: '12px', color: 'var(--accent-primary)' }}><Home size={24} /></div>
-                <h3 style={{ fontSize: '18px', fontWeight: 600 }}>Create your Flat</h3>
-              </div>
-              
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>Flat Name</label>
-                <input type="text" className="input-field" placeholder="e.g. 302 Bachelors" value={name} onChange={e => setName(e.target.value)} autoFocus />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>Currency</label>
-                <CustomSelect
-                  value={currency}
-                  onChange={setCurrency}
-                  options={[
-                    { value: 'INR', label: '₹ Indian Rupee', sublabel: 'India' },
-                    { value: 'USD', label: '$ US Dollar', sublabel: 'United States' },
-                    { value: 'EUR', label: '€ Euro', sublabel: 'European Union' }
-                  ]}
-                />
-              </div>
-            </div>
-          )}
-
-          {step === 2 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', animation: 'fadeIn 0.3s' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>
-                <div style={{ padding: '12px', background: 'rgba(253, 203, 110, 0.1)', borderRadius: '12px', color: '#fdcb6e' }}><Home size={24} /></div>
-                <h3 style={{ fontSize: '18px', fontWeight: 600 }}>Rent & Security Deposit</h3>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px' }}>
-                <div>
-                  <div style={{ fontWeight: 600 }}>Monthly Rent</div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Fixed recurring schedule</div>
-                </div>
-                <label className="toggle-switch">
-                  <input type="checkbox" checked={rentEnabled} onChange={(e) => setRentEnabled(e.target.checked)} />
-                  <span className="toggle-slider"></span>
-                </label>
-              </div>
-
-              {rentEnabled && (
-                <div style={{ display: 'flex', gap: '12px', paddingLeft: '16px' }}>
-                  <div style={{ flex: 2 }}>
-                    <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px' }}>Amount</label>
-                    <input type="number" className="input-field" placeholder="Total Rent" value={rentAmount} onChange={e => setRentAmount(e.target.value)} />
-                  </div>
-                </div>
-              )}
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px' }}>
-                <div>
-                  <div style={{ fontWeight: 600 }}>Security Deposit</div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>One-time collection</div>
-                </div>
-                <label className="toggle-switch">
-                  <input type="checkbox" checked={securityEnabled} onChange={(e) => setSecurityEnabled(e.target.checked)} />
-                  <span className="toggle-slider"></span>
-                </label>
-              </div>
-
-              {securityEnabled && (
-                <div style={{ display: 'flex', gap: '12px', paddingLeft: '16px' }}>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px' }}>Amount</label>
-                    <input type="number" className="input-field" placeholder="Deposit Amount" value={securityAmount} onChange={e => setSecurityAmount(e.target.value)} />
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {step === 3 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', animation: 'fadeIn 0.3s' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>
-                <div style={{ padding: '12px', background: 'rgba(0, 184, 148, 0.1)', borderRadius: '12px', color: '#00b894' }}><Zap size={24} /></div>
-                <h3 style={{ fontSize: '18px', fontWeight: 600 }}>Utilities</h3>
-              </div>
-              <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>We will remind you when bills are due. Variable bills (like electricity) won't have a fixed amount until you receive the actual bill.</p>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <Zap size={18} color="#fdcb6e" />
-                  <div>
-                    <div style={{ fontWeight: 600 }}>Electricity (Variable)</div>
-                  </div>
-                </div>
-                <label className="toggle-switch">
-                  <input type="checkbox" checked={elecEnabled} onChange={(e) => setElecEnabled(e.target.checked)} />
-                  <span className="toggle-slider"></span>
-                </label>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <Droplets size={18} color="#74b9ff" />
-                  <div>
-                    <div style={{ fontWeight: 600 }}>Water Bill (Variable)</div>
-                  </div>
-                </div>
-                <label className="toggle-switch">
-                  <input type="checkbox" checked={waterEnabled} onChange={(e) => setWaterEnabled(e.target.checked)} />
-                  <span className="toggle-slider"></span>
-                </label>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <Wifi size={18} color="#a29bfe" />
-                  <div>
-                    <div style={{ fontWeight: 600 }}>WiFi / Broadband</div>
-                  </div>
-                </div>
-                <label className="toggle-switch">
-                  <input type="checkbox" checked={wifiEnabled} onChange={(e) => setWifiEnabled(e.target.checked)} />
-                  <span className="toggle-slider"></span>
-                </label>
-                {wifiEnabled && (
-                  <div style={{ width: '100%', marginTop: '12px' }}>
-                    <input type="number" className="input-field" placeholder="Fixed Monthly Amount" value={wifiAmount} onChange={e => setWifiAmount(e.target.value)} />
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {step === 4 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', animation: 'fadeIn 0.3s' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>
-                <div style={{ padding: '12px', background: 'rgba(225, 112, 85, 0.1)', borderRadius: '12px', color: '#e17055' }}><Users size={24} /></div>
-                <h3 style={{ fontSize: '18px', fontWeight: 600 }}>Maid Services</h3>
-              </div>
-              
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px' }}>
-                <div>
-                  <div style={{ fontWeight: 600 }}>Do you have a maid?</div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>You can always add or change maids later.</div>
-                </div>
-                <label className="toggle-switch">
-                  <input type="checkbox" checked={maidEnabled} onChange={(e) => setMaidEnabled(e.target.checked)} />
-                  <span className="toggle-slider"></span>
-                </label>
-              </div>
-
-              {maidEnabled && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px', background: 'rgba(255,255,255,0.02)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px' }}>Maid Name</label>
-                    <input type="text" className="input-field" placeholder="e.g. Sunita" value={maidName} onChange={e => setMaidName(e.target.value)} />
-                  </div>
-                  <div style={{ display: 'flex', gap: '12px' }}>
-                    <div style={{ flex: 1 }}>
-                      <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px' }}>Payment Type</label>
-                      <CustomSelect
-                        value={maidPaymentType}
-                        onChange={setMaidPaymentType}
-                        options={[
-                          { value: 'fixed', label: 'Fixed Monthly' },
-                          { value: 'daily', label: 'Per Day Present' }
-                        ]}
-                      />
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px' }}>Base Salary</label>
-                      <input type="number" className="input-field" placeholder="Amount" value={maidSalary} onChange={e => setMaidSalary(e.target.value)} />
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: '12px' }}>
-                    <div style={{ flex: 1 }}>
-                      <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px' }}>Allowed Holidays (Month)</label>
-                      <input type="number" className="input-field" value={maidHolidays} onChange={e => setMaidHolidays(e.target.value)} />
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px' }}>Joined Date</label>
-                      <input type="date" className="input-field" value={maidStartDate} onChange={e => setMaidStartDate(e.target.value)} />
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {step === 5 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', animation: 'fadeIn 0.3s' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>
-                <div style={{ padding: '12px', background: 'rgba(214, 48, 49, 0.1)', borderRadius: '12px', color: '#d63031' }}><Flame size={24} /></div>
-                <h3 style={{ fontSize: '18px', fontWeight: 600 }}>Cooking Gas (Cylinder)</h3>
-              </div>
-              
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px', background: 'rgba(255,255,255,0.03)', borderRadius: '12px' }}>
-                <div>
-                  <div style={{ fontWeight: 600 }}>Track Cylinder Lifecycle</div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Track usage and predict empty dates.</div>
-                </div>
-                <label className="toggle-switch">
-                  <input type="checkbox" checked={cylinderEnabled} onChange={(e) => setCylinderEnabled(e.target.checked)} />
-                  <span className="toggle-slider"></span>
-                </label>
-              </div>
-
-              {cylinderEnabled && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px', background: 'rgba(255,255,255,0.02)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px' }}>Cost of current cylinder (Optional)</label>
-                    <input type="number" className="input-field" placeholder="e.g. 950" value={cylinderPrice} onChange={e => setCylinderPrice(e.target.value)} />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px' }}>Date Started</label>
-                    <input type="date" className="input-field" value={cylinderStartDate} onChange={e => setCylinderStartDate(e.target.value)} />
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {error && <div style={{ marginTop: '20px', padding: '12px', background: 'rgba(255,107,107,0.1)', color: 'var(--accent-danger)', borderRadius: '8px', fontSize: '13px' }}>{error}</div>}
-        </div>
-
-        {/* Footer */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '32px', paddingTop: '20px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
-          <button onClick={handleBack} disabled={step === 1 || loading} className="btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: '8px', opacity: step === 1 ? 0 : 1, pointerEvents: step === 1 ? 'none' : 'auto' }}>
-            <ChevronLeft size={16} /> Back
-          </button>
-          
-          {step < 5 ? (
-            <button onClick={handleNext} disabled={step === 1 && !name.trim()} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '8px', opacity: (step === 1 && !name.trim()) ? 0.5 : 1 }}>
-              Continue <ChevronRight size={16} />
+        {error && <p role="alert" className="danger">{error}</p>}
+        <div className="wizard-actions">
+          {incomplete ? <button className="btn-primary" type="button" onClick={() => incomplete === 'owner' ? onClose() : openGroup(incomplete)}>
+            {incomplete === 'owner' ? 'Close' : 'Open group'}
+          </button> : <>
+            {step > 0 && <button type="button" className="btn-secondary" disabled={busy} onClick={() => move(step - 1)}><ChevronLeft size={16} />Back</button>}
+            <button className="btn-primary" type="submit" disabled={busy || !name.trim() || (step === 1 && duplicate)}>
+              {busy ? 'Creating…' : step === 3 ? 'Create group' : step === 1 && !roster.length ? 'Add people later' : step === 2 ? 'Review' : 'Continue'}
+              {step === 3 ? <Check size={18} /> : <ChevronRight size={17} />}
             </button>
-          ) : (
-            <button onClick={handleFinish} disabled={loading} className="btn-primary">
-              {loading ? 'Creating Flat...' : 'Finish Setup'}
-            </button>
-          )}
+          </>}
         </div>
-      </div>
-    </div>
-  );
+      </form>
+    </>}
+  </Sheet>;
 }

@@ -6,7 +6,9 @@ import { generateUPILink } from '@/lib/payments';
 import PaymentQR from './PaymentQR';
 import AnimatedIcon from '../ui/AnimatedIcon';
 import { Sparkles, Pencil, CheckCircle2, Rocket, QrCode } from 'lucide-react';
-import { useLockBodyScroll } from '@/hooks/useLockBodyScroll';
+import Sheet from '../ui/Sheet';
+import { Face } from '../ui/Faces';
+import { money } from '@/lib/display';
 
 interface SettleUpModalProps {
   groupId: string;
@@ -29,7 +31,6 @@ export default function SettleUpModal({
   groupName = 'Group',
   onClose,
 }: SettleUpModalProps) {
-  useLockBodyScroll();
   const getMemberUpiId = (id: string) => {
     const member = members.find(m => m.id === id);
     return member?.payment_upi || '';
@@ -106,29 +107,13 @@ export default function SettleUpModal({
     }
   };
 
+  function portrait(id: string) {
+    const member = members.find(m => m.id === id);
+    return member && <Face index={member.faceIndex} storageKey={member.faceKey} />;
+  }
+
   return (
-    <div style={{
-      position: 'fixed',
-      inset: 0,
-      background: 'rgba(0, 0, 0, 0.6)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      zIndex: 200,
-      padding: '20px',
-      backdropFilter: 'blur(4px)',
-    }}
-    onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="glass animate-fade-in" style={{
-        width: '100%',
-        maxWidth: '480px',
-        maxHeight: '85vh',
-        overflowY: 'auto',
-        borderRadius: '20px',
-        padding: '20px',
-      }}>
-        <h2 style={{ fontSize: '20px', fontWeight: 700, marginBottom: '4px' }}>Settle Up</h2>
+    <Sheet title="Settle up" onClose={onClose} busy={loading} className="payments">
         <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginBottom: '20px' }}>
           Record payments to clear outstanding debts.
         </p>
@@ -149,7 +134,7 @@ export default function SettleUpModal({
                 fontSize: '13px',
                 fontWeight: 600,
                 cursor: 'pointer',
-                fontFamily: 'Inter, sans-serif',
+                fontFamily: 'inherit',
                 textTransform: 'capitalize',
               }}
             >
@@ -187,15 +172,11 @@ export default function SettleUpModal({
                     opacity: settled.has(i) ? 0.6 : 1,
                   }}>
                     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-                      <div style={{ flex: 1, minWidth: '150px' }}>
-                        <p style={{ fontSize: '14px', fontWeight: 500 }}>
-                          <span style={{ color: 'var(--accent-danger)' }}>{getMemberName(debt.from)}</span>
-                          {' → '}
-                          <span style={{ color: 'var(--accent-success)' }}>{getMemberName(debt.to)}</span>
-                        </p>
-                        <p style={{ fontSize: '18px', fontWeight: 700, color: 'var(--accent-primary-light)', marginTop: '4px' }}>
-                          {currencySymbol}{debt.amount.toFixed(2)}
-                        </p>
+                      <div className="payment-row">
+                        <span className="pair">{portrait(debt.from)} → {portrait(debt.to)}</span>
+                        <div>{getMemberName(debt.from)} to {getMemberName(debt.to)}
+                          <strong>{money(currencySymbol,debt.amount)}</strong>
+                        </div>
                       </div>
                       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
                         {isAndroid && getMemberUpiId(debt.to) && (
@@ -268,6 +249,7 @@ export default function SettleUpModal({
               </label>
               <select
                 className="input-field"
+                aria-label="Paying member"
                 value={fromMember}
                 onChange={(e) => setFromMember(e.target.value)}
               >
@@ -283,6 +265,7 @@ export default function SettleUpModal({
               </label>
               <select
                 className="input-field"
+                aria-label="Receiving member"
                 value={toMember}
                 onChange={(e) => setToMember(e.target.value)}
               >
@@ -323,7 +306,7 @@ export default function SettleUpModal({
             <button
               type="submit"
               className="btn-primary"
-              disabled={loading || !toMember || !amount}
+              disabled={loading || !fromMember || !toMember || !amount}
               style={{ opacity: loading || !toMember || !amount ? 0.6 : 1 }}
             >
               {loading ? 'Recording...' : 'Record Settlement'}
@@ -345,14 +328,6 @@ export default function SettleUpModal({
           </div>
         )}
 
-        <button
-          onClick={onClose}
-          className="btn-secondary"
-          style={{ width: '100%', marginTop: '16px' }}
-        >
-          Close
-        </button>
-      </div>
-    </div>
+    </Sheet>
   );
 }

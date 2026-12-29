@@ -1,12 +1,13 @@
 'use client';
 
 import { createClient } from '@/lib/supabase/client';
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { uploadReceipt } from '@/lib/receipts';
 import AnimatedIcon from '../ui/AnimatedIcon';
 import { Paperclip, X } from 'lucide-react';
-import { useLockBodyScroll } from '@/hooks/useLockBodyScroll';
-import { createPortal } from 'react-dom';
+import { Face } from '../ui/Faces';
+import Sheet from '../ui/Sheet';
+import { money } from '@/lib/display';
 
 interface AddExpenseModalProps {
   groupId: string;
@@ -43,27 +44,12 @@ export default function AddExpenseModal({
   const [splitType, setSplitType] = useState<SplitType>(recurringTemplate?.split_type || initialData?.split_type || 'equal');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  useLockBodyScroll();
 
   const todayDate = new Date();
   const defaultCycleStr = `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, '0')}-01`;
   const [linkedRecurringId, setLinkedRecurringId] = useState<string>(initialData?.recurring_expense_id || recurringTemplate?.id || '');
   const [linkedCycleDate, setLinkedCycleDate] = useState<string>(initialData?.cycle_date || cycleDateStr || defaultCycleStr);
   const [monthsPrepaid, setMonthsPrepaid] = useState<number>(1);
-
-  // Prevent background scrolling when modal is open
-  useEffect(() => {
-    const scrollContainer = document.getElementById('dashboard-scroll-area');
-    if (!scrollContainer) return;
-    
-    // Save original overflow
-    const originalStyle = scrollContainer.style.overflow;
-    scrollContainer.style.overflow = 'hidden';
-    
-    return () => {
-      scrollContainer.style.overflow = originalStyle || 'auto';
-    };
-  }, []);
 
   // Payer state — who paid and how much
   const [payers, setPayers] = useState<Record<string, string>>(() => {
@@ -363,104 +349,128 @@ export default function AddExpenseModal({
     }
   };
 
-  return createPortal(
-    <div 
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0, 0, 0, 0.6)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 9999,
-        padding: '20px',
-        backdropFilter: 'blur(4px)',
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <div className="glass animate-fade-in" style={{
-        width: '100%',
-        maxWidth: '520px',
-        maxHeight: '90vh',
-        overflowY: 'auto',
-        borderRadius: '20px',
-        padding: '28px',
-      }}>
-        <h2 style={{ fontSize: '20px', fontWeight: 700, marginBottom: '20px' }}>
-          {initialData ? 'Edit Expense' : 'Add Expense'}
-        </h2>
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+  return (
+    <Sheet title={initialData ? 'Edit expense' : 'Add expense'} className="expense-form" onClose={onClose} busy={loading}>
+        <form onSubmit={handleSubmit} className="stack">
           {/* Description */}
           <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>
+            <label htmlFor="expense-description" style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>
               What was it for?
             </label>
             <input
               type="text"
               className="input-field"
-              placeholder="e.g., Dinner at Taj"
+              placeholder="e.g. Dinner with friends"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               required
-              autoFocus
               id="expense-description"
             />
           </div>
 
-          {/* Amount & Date row */}
-          <div style={{ display: 'flex', gap: '12px' }}>
-            <div style={{ flex: 1 }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                Total Amount ({currencySymbol})
-              </label>
-              <input
-                type="text"
-                className="input-field"
-                placeholder="0.00"
-                value={total > 0 ? total.toFixed(2) : ''}
-                readOnly
-                style={{
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  color: 'var(--accent-primary-light)',
-                  fontWeight: 700,
-                  cursor: 'not-allowed'
-                }}
-                id="expense-amount"
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                Date
-              </label>
-              <input
-                type="date"
-                className="input-field"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                id="expense-date"
-              />
-            </div>
-          </div>
-          
-          {/* Link to Scheduled Expense */}
-          {recurringExpenses && recurringExpenses.length > 0 && (
-            <div style={{ marginTop: '16px', background: 'rgba(108, 92, 231, 0.05)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-primary)' }}>
-                Link to Scheduled Expense (Optional)
-              </label>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', marginTop: 0 }}>
-                Select a scheduled expense to automatically mark it as paid for this month.
-              </p>
-              <div style={{ display: 'flex', gap: '8px' }}>
+          {/* Payer(s) */}
+          <div>
+            <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>
+              Who paid?
+            </label>
+            {Object.entries(payers).map(([memberId, amount]) => (
+              <div key={memberId} style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
                 <select
                   className="input-field"
+                  aria-label="Payer"
+                  value={memberId}
+                  onChange={(e) => {
+                    const newPayers = { ...payers };
+                    const oldVal = newPayers[memberId];
+                    delete newPayers[memberId];
+                    newPayers[e.target.value] = oldVal;
+                    setPayers(newPayers);
+                  }}
+                  style={{ flex: 2 }}
+                >
+                  <option disabled value="">Choose payer</option>
+                  {members.map((m: any) => (
+                    <option key={m.id} value={m.id} disabled={m.id !== memberId && m.id in payers}>
+                      {getMemberName(m.id)}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  className="input-field"
+                  aria-label="Amount paid"
+                  placeholder="Amount"
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(e) => setPayers({ ...payers, [memberId]: e.target.value })}
+                  min="0.01"
+                  step="0.01"
+                  style={{ flex: 1 }}
+                />
+                {Object.keys(payers).length > 1 && (
+                  <button
+                    type="button"
+                    aria-label="Remove payer"
+                    onClick={() => {
+                      const newPayers = { ...payers };
+                      delete newPayers[memberId];
+                      setPayers(newPayers);
+                    }}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: 'var(--accent-danger)',
+                      cursor: 'pointer',
+                      fontSize: '18px',
+                      padding: '0 8px',
+                    }}
+                  >
+                    <AnimatedIcon animationType="hover-bounce"><X size={16} color="currentColor" /></AnimatedIcon>
+                  </button>
+                )}
+              </div>
+            ))}
+            <button
+              type="button"
+              disabled={Object.keys(payers).includes('') || Object.keys(payers).length >= members.length}
+              onClick={() => {
+                const unselected = members.find((m: any) => !(m.id in payers));
+                if (unselected) {
+                  setPayers({ ...payers, [unselected.id]: '' });
+                }
+              }}
+              style={{
+                fontSize: '12px',
+                color: 'var(--accent-primary-light)',
+                background: 'none',
+                border: 'none',
+                cursor: 'pointer',
+                fontFamily: 'inherit',
+                padding: '4px 0',
+              }}
+            >
+              + Add another payer
+            </button>
+          </div>
+
+          <div className="expense-summary">
+            <div><small>Total from payers</small><output id="expense-amount">{money(currencySymbol,total)}</output></div>
+            <label>Date
+              <input aria-label="Expense date" type="date" className="input-field" value={date}
+                onChange={e => setDate(e.target.value)} id="expense-date" />
+            </label>
+          </div>
+
+          {/* Link to Scheduled Expense */}
+          {recurringExpenses && recurringExpenses.length > 0 && (
+            <details className="bill-link" open={!!linkedRecurringId}>
+              <summary>Link to a bill{!linkedRecurringId && ' (optional)'}</summary>
+              <div className="link-options">
+                <select
+                  className="input-field"
+                  aria-label="Bill"
                   value={linkedRecurringId}
-                  onChange={(e) => setLinkedRecurringId(e.target.value)}
+                  onChange={e => { setLinkedRecurringId(e.target.value); setMonthsPrepaid(1); }}
                   style={{ flex: 2, padding: '8px 12px', fontSize: '13px' }}
                 >
                   <option value="">-- None --</option>
@@ -477,6 +487,7 @@ export default function AddExpenseModal({
                 
                 {linkedRecurringId && (
                   <input
+                    aria-label="Billing month"
                     type="month"
                     className="input-field"
                     value={linkedCycleDate.substring(0, 7)}
@@ -487,6 +498,7 @@ export default function AddExpenseModal({
                 {linkedRecurringId && !initialData && (
                   <select
                     className="input-field"
+                    aria-label="Months to pay"
                     value={monthsPrepaid}
                     onChange={(e) => setMonthsPrepaid(parseInt(e.target.value))}
                     style={{ flex: 1, padding: '8px 12px', fontSize: '13px' }}
@@ -497,14 +509,15 @@ export default function AddExpenseModal({
                   </select>
                 )}
               </div>
-            </div>
+              {linkedRecurringId && monthsPrepaid > 1 && <p>{monthsPrepaid} expenses totaling {money(currencySymbol, total * monthsPrepaid)} will be recorded.</p>}
+            </details>
           )}
 
           {/* Labels */}
           {groupLabels && groupLabels.length > 0 && (
             <div>
               <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                Labels (Required)
+                Labels (required)
               </label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                 {groupLabels.map((label) => {
@@ -512,6 +525,7 @@ export default function AddExpenseModal({
                   return (
                     <button
                       key={label}
+                      aria-pressed={isSelected}
                       type="button"
                       onClick={() => {
                         if (isSelected) {
@@ -540,86 +554,6 @@ export default function AddExpenseModal({
             </div>
           )}
 
-          {/* Payer(s) */}
-          <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-              Who paid?
-            </label>
-            {Object.entries(payers).map(([memberId, amount], index) => (
-              <div key={memberId} style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
-                <select
-                  className="input-field"
-                  value={memberId}
-                  onChange={(e) => {
-                    const newPayers = { ...payers };
-                    const oldVal = newPayers[memberId];
-                    delete newPayers[memberId];
-                    newPayers[e.target.value] = oldVal;
-                    setPayers(newPayers);
-                  }}
-                  style={{ flex: 2 }}
-                >
-                  <option disabled value="">Choose payer</option>
-                  {members.map((m: any) => (
-                    <option key={m.id} value={m.id} disabled={m.id !== memberId && m.id in payers}>
-                      {getMemberName(m.id)}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  className="input-field"
-                  placeholder="Amount"
-                  value={amount}
-                  onChange={(e) => setPayers({ ...payers, [memberId]: e.target.value })}
-                  min="0.01"
-                  step="0.01"
-                  style={{ flex: 1 }}
-                />
-                {Object.keys(payers).length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const newPayers = { ...payers };
-                      delete newPayers[memberId];
-                      setPayers(newPayers);
-                    }}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: 'var(--accent-danger)',
-                      cursor: 'pointer',
-                      fontSize: '18px',
-                      padding: '0 8px',
-                    }}
-                  >
-                    <AnimatedIcon animationType="hover-bounce"><X size={16} color="currentColor" /></AnimatedIcon>
-                  </button>
-                )}
-              </div>
-            ))}
-            <button
-              type="button"
-              onClick={() => {
-                const unselected = members.find((m: any) => !(m.id in payers));
-                if (unselected) {
-                  setPayers({ ...payers, [unselected.id]: '' });
-                }
-              }}
-              style={{
-                fontSize: '12px',
-                color: 'var(--accent-primary-light)',
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                fontFamily: 'Inter, sans-serif',
-                padding: '4px 0',
-              }}
-            >
-              + Add another payer
-            </button>
-          </div>
-
           {/* Split Type */}
           <div>
             <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '8px', color: 'var(--text-secondary)' }}>
@@ -629,6 +563,7 @@ export default function AddExpenseModal({
               {(['equal', 'exact', 'percentage', 'shares'] as SplitType[]).map((type) => (
                 <button
                   key={type}
+                  aria-pressed={splitType === type}
                   type="button"
                   onClick={() => setSplitType(type)}
                   style={{
@@ -641,7 +576,7 @@ export default function AddExpenseModal({
                     fontSize: '12px',
                     fontWeight: 600,
                     cursor: 'pointer',
-                    fontFamily: 'Inter, sans-serif',
+                    fontFamily: 'inherit',
                     transition: 'all 0.2s',
                     textTransform: 'capitalize',
                   }}
@@ -669,7 +604,7 @@ export default function AddExpenseModal({
                 const name = getMemberName(m.id);
 
                 return (
-                  <div key={m.id} style={{
+                  <div key={m.id} className="split-person" style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: '10px',
@@ -679,8 +614,10 @@ export default function AddExpenseModal({
                     border: `1px solid ${isSelected ? 'var(--border-subtle)' : 'transparent'}`,
                     opacity: isSelected ? 1 : 0.5,
                   }}>
+                    <Face index={m.faceIndex} storageKey={m.faceKey} />
                     <input
                       type="checkbox"
+                      aria-label={name}
                       checked={isSelected}
                       onChange={() => {
                         const next = new Set(selectedMembers);
@@ -700,6 +637,7 @@ export default function AddExpenseModal({
                         type="number"
                         className="input-field"
                         placeholder="0.00"
+                        aria-label={name + ' exact amount'}
                         value={exactAmounts[m.id] || ''}
                         onChange={(e) => setExactAmounts({ ...exactAmounts, [m.id]: e.target.value })}
                         step="0.01"
@@ -713,6 +651,7 @@ export default function AddExpenseModal({
                           type="number"
                           className="input-field"
                           placeholder="0"
+                          aria-label={name + ' percentage'}
                           value={percentages[m.id] || ''}
                           onChange={(e) => setPercentages({ ...percentages, [m.id]: e.target.value })}
                           step="0.01"
@@ -728,6 +667,7 @@ export default function AddExpenseModal({
                         <input
                           type="number"
                           className="input-field"
+                          aria-label={name + ' shares'}
                           value={shareValues[m.id] || '1'}
                           onChange={(e) => setShareValues({ ...shareValues, [m.id]: e.target.value })}
                           min="1"
@@ -878,8 +818,8 @@ export default function AddExpenseModal({
           )}
 
           {/* Buttons */}
-          <div style={{ display: 'flex', gap: '12px', marginTop: '4px' }}>
-            <button type="button" onClick={onClose} className="btn-secondary" style={{ flex: 1 }}>
+          <div className="wizard-actions">
+            <button type="button" disabled={loading} onClick={onClose} className="btn-secondary" style={{ flex: 1 }}>
               Cancel
             </button>
             <button
@@ -896,8 +836,6 @@ export default function AddExpenseModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>,
-    document.body
+    </Sheet>
   );
 }
