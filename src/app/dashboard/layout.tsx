@@ -20,7 +20,7 @@ export default async function DashboardLayout({
     supabase.from('group_members')
       .select('id,group_id,role,status,groups(id,name,icon_url,currency)')
       .eq('user_id', user.id).eq('is_ghost', false),
-    supabase.from('users').select('*').eq('id', user.id).single(),
+    supabase.from('users').select('id,display_name,email,avatar_url,upi_id,updated_at').eq('id', user.id).single(),
   ]);
 
   const groups = memberships?.map((m: any) => ({
@@ -34,7 +34,7 @@ export default async function DashboardLayout({
   })) || [];
 
   return (
-    <DashboardShell user={profile} groups={groups}>
+    <DashboardShell key={user.id} user={profile} groups={groups}>
       {children}
     </DashboardShell>
   );

@@ -1,20 +1,19 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import Link from '@/components/ui/ProgressLink';
 import { createClient } from '@/lib/supabase/client';
 import { usePathname } from 'next/navigation';
 import { useProgressRouter } from '@/components/ui/GlobalLoader';
-import Link from '@/components/ui/ProgressLink';
 import { createContext, useContext, useState, useEffect } from 'react';
 import { Wordmark, DialogLoader } from '../ui/Brand';
-import { WalletIcon } from '../ui/Icons';
-import { ChevronRight, KeyRound, Plus, LogIn, UserRound } from 'lucide-react';
-import Sheet from '../ui/Sheet';
-import { Face } from '../ui/Faces';
+import { ChevronDown, Plus, LogIn } from 'lucide-react';
+import type { Profile } from './ProfileSheet';
+import { Face, ProfileAvatar } from '../ui/Faces';
 
 const GroupOnboardingWizard = dynamic(() => import('./GroupOnboardingWizard'), { loading: DialogLoader });
 const JoinGroupModal = dynamic(() => import('./JoinGroupModal'), { loading: DialogLoader });
-const UpiPromptModal = dynamic(() => import('./UpiPromptModal'), { loading: DialogLoader });
+const ProfileSheet = dynamic(() => import('./ProfileSheet'), { loading: DialogLoader });
 
 interface Group {
   id: string;
@@ -26,27 +25,19 @@ interface Group {
   memberId: string;
 }
 
-interface User {
-  id: string;
-  email: string;
-  display_name: string;
-  avatar_url: string | null;
-  upi_id?: string | null;
-}
-
 export default function DashboardShell({
   user,
   groups,
   children,
 }: {
-  user: User;
+  user: Profile | null;
   groups: Group[];
   children: React.ReactNode;
 }) {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showJoinModal, setShowJoinModal] = useState(false);
-  const [showUserMenu, setShowUserMenu] = useState(false);
-  const [showUpiPrompt, setShowUpiPrompt] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [notice, setNotice] = useState(false);
   const pathname = usePathname();
 
   const router = useProgressRouter();
@@ -64,18 +55,22 @@ export default function DashboardShell({
     };
   }, [user?.id]);
 
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(false), 2600);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   const pending = groups.filter(g => g.status === 'pending');
   const create = () => setShowCreateModal(true);
   const join = () => setShowJoinModal(true);
-  const profile = () => setShowUserMenu(true);
+  const profile = () => { setNotice(false); setShowProfile(true); };
 
-  return <Workspace.Provider value={{ groups, create, join, profile }}>
+  return <Workspace.Provider value={{ groups, create, join, profile, user }}>
     {pathname === '/dashboard' && <div className="workspace">
       <header className="between">
         <Brand />
-        <button className="profile-pill" onClick={profile} aria-label="Profile and recovery">
-          <UserRound size={18} /><span>{user?.display_name || 'Profile'}</span>
-        </button>
+        <ProfileButton />
       </header>
       {groups.some(g => g.status === 'approved') ? <div className="home-title between">
         <h1>My groups</h1>
@@ -97,27 +92,30 @@ export default function DashboardShell({
     {children}
     {showCreateModal && <GroupOnboardingWizard onClose={() => setShowCreateModal(false)} />}
     {showJoinModal && <JoinGroupModal onClose={() => setShowJoinModal(false)} />}
-    {showUserMenu && <Sheet title="My workspace" onClose={() => setShowUserMenu(false)}>
-      <div className="stack">
-        <div><h3>{user?.display_name}</h3><small>{user?.email}</small></div>
-        <div className="menu">
-          <Link href="/auth/recover" onClick={() => setShowUserMenu(false)}><KeyRound size={19} />Recovery & device access<ChevronRight size={16} /></Link>
-          {user?.id && <button onClick={() => { setShowUserMenu(false); setShowUpiPrompt(true); }}><WalletIcon size={19} />{user.upi_id || 'Add UPI ID'}<ChevronRight size={16} /></button>}
-        </div>
-        <p>Group members can have their own payment details. Check the recipient before sending money.</p>
-      </div>
-    </Sheet>}
-    {showUpiPrompt && user?.id && <UpiPromptModal userId={user.id} initialValue={user.upi_id || ''} onComplete={() => {
-      setShowUpiPrompt(false); router.refresh();
+    {showProfile && <ProfileSheet user={user} onClose={() => setShowProfile(false)} onSaved={() => {
+      setShowProfile(false);
+      setNotice(true);
+      router.refresh();
     }} />}
+    {notice && <div className="profile-notice" role="status">Profile saved</div>}
   </Workspace.Provider>;
 }
 
-const Workspace = createContext<{groups: Group[]; create: () => void; join: () => void; profile: () => void} | null>(null);
+const Workspace = createContext<{user: Profile | null; groups: Group[]; create: () => void; join: () => void; profile: () => void} | null>(null);
 export function useWorkspace() {
   const workspace = useContext(Workspace);
   if (!workspace) throw new Error('Workspace unavailable');
   return workspace;
+}
+
+export function ProfileButton({ compact = false }: { compact?: boolean }) {
+  const { profile, user } = useWorkspace();
+  const name = user?.display_name?.trim() || 'Profile';
+  return <button type="button" className={compact ? 'profile-pill compact-profile' : 'profile-pill'}
+    onClick={profile} aria-label="My profile" title="My profile" aria-haspopup="dialog">
+    <ProfileAvatar name={name} url={user?.avatar_url} />
+    {!compact && <><span>{name}</span><ChevronDown size={15} /></>}
+  </button>;
 }
 
 export function Brand() {

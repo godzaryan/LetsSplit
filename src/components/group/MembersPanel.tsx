@@ -4,7 +4,7 @@ import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
 import { useProgressRouter } from '@/components/ui/GlobalLoader';
 import { useState } from 'react';
-import { Face } from '../ui/Faces';
+import { Face, ProfileAvatar } from '../ui/Faces';
 import ConfirmDialog from '../ui/ConfirmDialog';
 
 interface MembersPanelProps {
@@ -153,11 +153,7 @@ export default function MembersPanel({
                       background: 'rgba(255, 170, 0, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                       fontWeight: 800, fontSize: '16px', color: 'var(--accent-warning)', overflow: 'hidden'
                     }}>
-                      {member.users?.avatar_url ? (
-                        <img src={member.users.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        name.charAt(0).toUpperCase()
-                      )}
+                      <ProfileAvatar name={name} url={member.users?.avatar_url} />
                     </div>
                     <div>
                       <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)' }}>{name}</div>

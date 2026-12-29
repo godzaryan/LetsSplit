@@ -1,14 +1,16 @@
 'use client';
 
 import { useState, useSyncExternalStore } from 'react';
+import Image from 'next/image';
+import { portraitCount, portraitSheet, portraitIndex } from '@/lib/portraits';
 import { Check } from 'lucide-react';
 
-export const portraitCount = 68;
+export { portraitCount };
 
 // Numeric choices are illustrations, never a source of account or payment identity.
 function portraitStyle(index: number) {
   const id = Number.isInteger(index) && index >= 0 && index < portraitCount ? index : 0;
-  const sheet = id < 4 ? 0 : 1 + Math.floor((id - 4) / 16);
+  const sheet = portraitSheet(id);
   const tile = id < 4 ? id : (id - 4) % 16;
   const side = sheet === 0 ? 2 : 4;
   const step = 100 / (side - 1);
@@ -55,15 +57,31 @@ export function Face({ index, storageKey, large = false }: { index: number; stor
 const women = [0, 2, ...Array.from({length: 32}, (_, i) => i < 16 ? i + 4 : i + 20)];
 const all = women.flatMap(n => [n, n < 4 ? n + 1 : n + 16]);
 
-export function FacePicker({ value, onChange }: { value: number; onChange: (n: number) => void }) {
-  const [filter, setFilter] = useState('All');
+export function ProfileAvatar({ name, url }: {name: string; url?: string | null}) {
+  const index = portraitIndex(url);
+  const [failed, setFailed] = useState<string>();
+  if (index !== null) return <Face index={index} />;
+  // Keep existing provider photos usable without accepting arbitrary image hosts.
+  if (url && failed !== url && /^https:\/\/lh\d+\.googleusercontent\.com\//i.test(url)) {
+    return <Image unoptimized className="avatar" src={url} width={96} height={96} alt=""
+      referrerPolicy="no-referrer" onError={() => setFailed(url)} />;
+  }
+  return <span className="avatar initials" aria-hidden="true">{Array.from(name.trim())[0]?.toUpperCase() || '?'}</span>;
+}
+
+export function FacePicker({ value, onChange, profile = false }: {
+  value: number | null; onChange: (n: number) => void; profile?: boolean;
+}) {
+  const [filter, setFilter] = useState(() =>
+    profile && value !== null ? women.includes(value) ? 'Women' : 'Men' : 'All');
   const choices = filter === 'All' ? all : filter === 'Women' ? women : all.filter(i => !women.includes(i));
+  const filters = profile ? ['All', 'Men', 'Women'] : ['All', 'Women', 'Men'];
   return <div className="picker">
     <div className="between">
-      <strong>Choose a portrait</strong>
-      <div className="segments">
-        {['All', 'Women', 'Men'].map(label => <button key={label} type="button" aria-pressed={filter === label}
-          onClick={() => setFilter(label)}>{label}</button>)}
+      {!profile && <strong>Choose a portrait</strong>}
+      <div className="segments" role="group" aria-label="Avatar choices">
+        {filters.map(label => <button key={label} type="button" aria-pressed={filter === label}
+          onClick={() => setFilter(label)}>{profile && label !== 'All' ? label === 'Women' ? 'Female' : 'Male' : label}</button>)}
       </div>
     </div>
     <div className="choices" key={filter} role="group" aria-label="Portraits">

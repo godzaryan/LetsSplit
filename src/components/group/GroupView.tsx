@@ -7,9 +7,11 @@ import { useState, useMemo, useEffect } from 'react';
 import { useProgressRouter } from '@/components/ui/GlobalLoader';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import ExpenseCard from './ExpenseCard';
+import GroupInsights, { type Activity } from './GroupInsights';
 import BalanceSummary from './BalanceSummary';
 import MonthlyFixedExpenses from './MonthlyFixedExpenses';
-import { Brand, useWorkspace } from '../dashboard/DashboardShell';
+import { portraitIndex } from '@/lib/portraits';
+import { Brand, ProfileButton, useWorkspace } from '../dashboard/DashboardShell';
 import { Face, FacePicker, portraitCount, rememberPortrait, readPortrait } from '../ui/Faces';
 import Sheet from '../ui/Sheet';
 import Link from '@/components/ui/ProgressLink';
@@ -36,6 +38,7 @@ interface GroupViewProps {
   currentRole: string;
   recurringExpenses?: any[];
   billsUnavailable: boolean;
+  activity: Activity[] | null;
 }
 
 export default function GroupView({
@@ -48,6 +51,7 @@ export default function GroupView({
   currentRole,
   recurringExpenses: templates = [],
   billsUnavailable,
+  activity,
 }: GroupViewProps) {
   const workspace = useWorkspace();
   const query = useSearchParams();
@@ -127,7 +131,7 @@ export default function GroupView({
     // Sort a copy for portraits. Ledger order determines where split rounding goes.
     const ordered = [...roster].sort((a,b) => (a.joined_at ?? '').localeCompare(b.joined_at ?? '') || a.id.localeCompare(b.id));
     const positions = new Map(ordered.map((m,i) => [m.id, i % portraitCount]));
-    return roster.map(m => ({...m, faceIndex: positions.get(m.id)!, faceKey: `${currentUserId}.${m.id}`}));
+    return roster.map(m => ({...m, faceIndex: portraitIndex(m.users?.avatar_url) ?? positions.get(m.id)!, faceKey: `${currentUserId}.${m.id}`}));
   }, [accessRows, currentUserId]);
   // Get member name helper
   const getMemberName = (memberId: string): string => {
@@ -386,7 +390,10 @@ export default function GroupView({
             <Icon size={19} />{label}
           </button>)}
         </nav>
-        <button className="btn-primary add" onClick={openNewExpense}><Plus size={18} />{approvedMembers.length ? 'Add expense' : 'Add person'}</button>
+        <div className="row group-actions">
+          <button className="btn-primary add" onClick={openNewExpense}><Plus size={18} />{approvedMembers.length ? 'Add expense' : 'Add person'}</button>
+          <ProfileButton compact />
+        </div>
       </header>
 
       <main>
@@ -452,6 +459,8 @@ export default function GroupView({
             <button onClick={() => changeTab('settings')}><Settings size={17} />Settings & invite</button>
             <button onClick={() => changeTab('audit')}><History size={17} />Activity</button>
           </div>
+          <GroupInsights expenses={expenses} bills={billsUnavailable ? null : recurringExpenses} activity={activity}
+            symbol={currencySymbol} onBills={() => changeTab('bills')} onActivity={() => changeTab('audit')} />
         </div>}
 
         {activeTab === 'expenses' && <section className="animate-fade-in">
@@ -514,7 +523,7 @@ export default function GroupView({
             <Link key={g.id} href={`/dashboard/group/${g.id}`}><ChevronRight size={18} />{g.name}</Link>)}
           <button onClick={() => { setMenu(false); workspace.create(); }}><Plus size={18} />New group</button>
           <button onClick={() => { setMenu(false); workspace.join(); }}><LogIn size={18} />Join group</button>
-          <button onClick={() => { setMenu(false); workspace.profile(); }}><UserRound size={18} />My workspace</button>
+          <button onClick={() => { setMenu(false); workspace.profile(); }}><UserRound size={18} />My profile</button>
         </div>
       </Sheet>}
 
