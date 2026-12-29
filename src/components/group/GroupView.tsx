@@ -18,7 +18,7 @@ import Link from '@/components/ui/ProgressLink';
 import { useSearchParams } from 'next/navigation';
 import { money, symbolFor, isTrackingTemplate } from '@/lib/display';
 import { PeopleIcon, ReceiptIcon, CalendarIcon, HouseIcon } from '../ui/Icons';
-import { Plus, ArrowUpRight, ArrowRight, ChevronRight, ChevronDown,
+import { Plus, SlidersHorizontal, ArrowUpRight, ArrowRight, ChevronRight, ChevronDown,
   Settings, History, Download, Search, Rows2, Rows3, LogIn, UserRound, Scale, UserPlus, ChevronLeft } from 'lucide-react';
 import { exportToCSV } from '@/lib/export';
 
@@ -62,8 +62,14 @@ export default function GroupView({
   const [editor, setEditor] = useState('');
   const recurringExpenses = templates.filter(t => !isTrackingTemplate(t.name));
   const [showManageRecurring, setShowManageRecurring] = useState(false);
-  const [recurringToPay, setRecurringToPay] = useState<{template: any, cycleDateStr: string} | null>(null);
+  const [recurringToPay, setRecurringToPay] = useState<{template: any, cycleDateStr: string, paid: number} | null>(null);
   const [showAddExpense, setShowAddExpense] = useState(false);
+  const [expenseNotice, setExpenseNotice] = useState('');
+  useEffect(() => {
+    if (!expenseNotice) return;
+    const timer = setTimeout(() => setExpenseNotice(''), 4000);
+    return () => clearTimeout(timer);
+  }, [expenseNotice]);
   const [showSettleUp, setShowSettleUp] = useState(false);
   const [expenseToEdit, setExpenseToEdit] = useState<any>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -74,32 +80,27 @@ export default function GroupView({
   const [searchQuery, setSearchQuery] = useState('');
   const [labelFilter, setLabelFilter] = useState('All');
   const [memberFilter, setMemberFilter] = useState('All');
-  const [timeFilter, setTimeFilter] = useState('All Time');
+  const [timeFilter, setTimeFilter] = useState('This Month');
   const [sortBy, setSortBy] = useState('date-desc');
   const [viewMode, setViewMode] = useState<'comfortable' | 'compact'>('comfortable');
 
   const PREFS_KEY = `letssplit_prefs_${group.id}`;
 
-  // Load prefs on mount
+  // Only the layout persists. Each visit to Expenses starts with the same filters.
   useEffect(() => {
     try {
       const saved = localStorage.getItem(PREFS_KEY);
       if (saved) {
         const p = JSON.parse(saved);
-        if (p.labelFilter) setLabelFilter(p.labelFilter);
-        if (p.memberFilter) setMemberFilter(p.memberFilter);
-        if (p.timeFilter) setTimeFilter(p.timeFilter);
-        if (p.sortBy) setSortBy(p.sortBy);
         if (p.viewMode) setViewMode(p.viewMode);
       }
     } catch (e) {}
   }, [PREFS_KEY]);
 
-  // Save prefs when they change
   useEffect(() => {
-    const prefs = { labelFilter, memberFilter, timeFilter, sortBy, viewMode };
+    const prefs = { viewMode };
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* Storage is optional. */ }
-  }, [labelFilter, memberFilter, timeFilter, sortBy, viewMode, PREFS_KEY]);
+  }, [viewMode, PREFS_KEY]);
 
   const router = useProgressRouter();
   const supabase = createClient();
@@ -231,13 +232,15 @@ export default function GroupView({
   }, [netBalances]);
 
   // Stats
+  // Bill payments are financial entries, but their history lives on the Bills tab.
+  const regularExpenses = expenses.filter(expense => !expense.recurring_expense_id);
   const totalExpenses = expenses.reduce((sum: number, e: any) => sum + Number(e.total_amount), 0);
   const tabs = [
     {key: 'people', label: 'People', Icon: PeopleIcon},
     {key: 'expenses', label: 'Expenses', Icon: ReceiptIcon},
     {key: 'bills', label: 'Bills', Icon: CalendarIcon},
   ];
-  let processedExpenses = [...expenses];
+  let processedExpenses = [...regularExpenses];
   
   if (searchQuery.trim()) {
     const q = searchQuery.toLowerCase();
@@ -338,7 +341,8 @@ export default function GroupView({
   function showExpenses(id = 'All') {
     setMemberFilter(id);
     setLabelFilter('All');
-    setTimeFilter('All Time');
+    setTimeFilter('This Month');
+    setSortBy('date-desc');
     setSearchQuery('');
     changeTab('expenses');
   }
@@ -386,12 +390,14 @@ export default function GroupView({
       <header className="main-header">
         <Brand />
         <nav className="tabs" aria-label="Group">
-          {tabs.map(({label, key, Icon}) => <button key={key} aria-pressed={activeTab === key} onClick={() => changeTab(key)}>
+          {tabs.map(({label, key, Icon}) => <button key={key} aria-pressed={activeTab === key} onClick={() => key === 'expenses' ? showExpenses() : changeTab(key)}>
             <Icon size={19} />{label}
           </button>)}
         </nav>
         <div className="row group-actions">
-          <button className="btn-primary add" onClick={openNewExpense}><Plus size={18} />{approvedMembers.length ? 'Add expense' : 'Add person'}</button>
+          {activeTab === 'bills' && !billsUnavailable && currentRole === 'owner'
+            ? <button className="btn-primary add" onClick={() => setShowManageRecurring(true)}><SlidersHorizontal size={17} />Manage bills</button>
+            : <button className="btn-primary add" onClick={openNewExpense}><Plus size={18} />{approvedMembers.length ? 'Add expense' : 'Add person'}</button>}
           <ProfileButton compact />
         </div>
       </header>
@@ -403,7 +409,7 @@ export default function GroupView({
               <span>{group.name}</span><ChevronDown />
             </button></h1>
             <button className="member-count" onClick={() => { setEditor(''); changeTab('members'); }}>
-              {approvedMembers.length} {approvedMembers.length === 1 ? 'member' : 'members'} · {expenses.length} {expenses.length === 1 ? 'expense' : 'expenses'}
+              {approvedMembers.length} {approvedMembers.length === 1 ? 'member' : 'members'} · {regularExpenses.length} {regularExpenses.length === 1 ? 'expense' : 'expenses'}
             </button>
           </div>
           <div className="spend"><small>Group spend</small><strong>{format(totalExpenses)}</strong></div>
@@ -449,9 +455,9 @@ export default function GroupView({
           </button>}
           <section className="recent">
             <div className="between"><h2>Recent expenses</h2>
-              {expenses.length > 0 && <button className="text-link" onClick={() => showExpenses()}>View all<ChevronRight size={15} /></button>}
+              {regularExpenses.length > 0 && <button className="text-link" onClick={() => showExpenses()}>View all<ChevronRight size={15} /></button>}
             </div>
-            {expenses.length ? expenseRows(expenses.slice(0,5)) : <p>Your first shared expense will appear here.</p>}
+            {regularExpenses.length ? expenseRows(regularExpenses.slice(0,5)) : <p>Your first shared expense will appear here.</p>}
           </section>
           <div className="actions group-tools">
             <button onClick={() => { setEditor('new'); changeTab('members'); }}><UserPlus size={17} />Add person</button>
@@ -484,21 +490,24 @@ export default function GroupView({
             <strong>{format(processedExpenses.reduce((sum,e) => sum + Number(e.total_amount),0))}</strong>
           </div>
           {processedExpenses.length ? expenseRows(processedExpenses) : <div className="card stack">
-            <p>{expenses.length ? 'No expenses match your filters.' : 'No expenses yet.'}</p>
-            {expenses.length ? <button className="btn-secondary" onClick={() => showExpenses()}>Clear filters</button>
+            <p>{regularExpenses.length ? 'No expenses match your filters.' : 'No expenses yet.'}</p>
+            {regularExpenses.length ? timeFilter === 'This Month' && labelFilter === 'All' && memberFilter === 'All' && !searchQuery
+              ? <button className="btn-secondary" onClick={() => setTimeFilter('All Time')}>View all time</button>
+              : <button className="btn-secondary" onClick={() => showExpenses()}>Clear filters</button>
               : <button className="btn-primary" onClick={openNewExpense}>{approvedMembers.length ? 'Add first expense' : 'Add your first member'}</button>}
           </div>}
         </section>}
 
-        {activeTab === 'bills' && <div className="sub-panel animate-fade-in">
+        {activeTab === 'bills' && <div className="animate-fade-in">
           {billsUnavailable ? <div className="card stack">
             <p>Couldn’t load this group’s bills.</p>
+            {expenseRows(expenses.filter(e => e.recurring_expense_id))}
             <button className="btn-secondary" onClick={() => router.refresh()}>Try again</button>
-          </div> : <MonthlyFixedExpenses recurringExpenses={recurringExpenses} members={members}
+          </div> : <MonthlyFixedExpenses recurringExpenses={recurringExpenses} getMemberName={getMemberName}
             expenses={expenses} currencySymbol={currencySymbol} currentRole={currentRole}
-            onManage={() => setShowManageRecurring(true)} onSettleMonth={(expense, cycleDateStr) => {
+            renderPayments={expenseRows} onSettleMonth={(expense, cycleDateStr, paid) => {
               if (!approvedMembers.length) return openNewExpense();
-              setRecurringToPay({template: expense,cycleDateStr}); setShowAddExpense(true);
+              setRecurringToPay({template: expense, cycleDateStr, paid}); setShowAddExpense(true);
             }} />}
         </div>}
         {activeTab === 'members' && <MembersPanel group={group} members={accessRows} roster={members} initialEditor={editor} currentRole={currentRole} />}
@@ -556,14 +565,15 @@ export default function GroupView({
         </div>
       </Sheet>}
 
+      {expenseNotice && <div className="profile-notice expense-notice" role="status">{expenseNotice}</div>}
+
       {/* Modals */}
       {showAddExpense && (
         <AddExpenseModal
           groupId={group.id}
           members={members.filter(m => m.roster_state !== 'archived' ||
-            [expenseToEdit, recurringToPay?.template].some(e =>
-              [e?.expense_splits, e?.expense_payers, e?.recurring_expense_splits, e?.recurring_expense_payers]
-                .some(rows => rows?.some((row: { member_id: string }) => row.member_id === m.id))))}
+            [expenseToEdit?.expense_splits, expenseToEdit?.expense_payers]
+              .some(rows => rows?.some((row: { member_id: string }) => row.member_id === m.id)))}
           currency={group.currency}
           currencySymbol={currencySymbol}
           currentMemberId={currentMemberId}
@@ -571,11 +581,14 @@ export default function GroupView({
           groupLabels={Array.from(new Set<string>([
             ...(group.labels || []).filter((l: string) => !isTrackingTemplate(l)),
             ...(expenseToEdit?.labels ?? []),
-            ...(recurringToPay ? ['Scheduled Expense'] : []),
           ]))}
-          recurringExpenses={templates.filter(t => !isTrackingTemplate(t.name) || t.id === expenseToEdit?.recurring_expense_id)}
+          linkedBillName={recurringExpenses.find(t => t.id === expenseToEdit?.recurring_expense_id)?.name}
           recurringTemplate={recurringToPay?.template}
           cycleDateStr={recurringToPay?.cycleDateStr}
+          paidAlready={recurringToPay?.paid}
+          paidCycles={recurringToPay ? expenses.filter(e => e.recurring_expense_id === recurringToPay.template.id)
+            .map(e => e.cycle_date) : undefined}
+          onSaved={setExpenseNotice}
           onClose={() => {
             setShowAddExpense(false);
             setExpenseToEdit(null);

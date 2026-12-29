@@ -2,13 +2,15 @@
 
 import { Busy } from '../ui/Brand';
 import { createClient } from '@/lib/supabase/client';
-import { useState, useMemo, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { uploadReceipt } from '@/lib/receipts';
-import AnimatedIcon from '../ui/AnimatedIcon';
-import { Paperclip, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Paperclip, X } from 'lucide-react';
+import { CalendarIcon, ReceiptIcon } from '../ui/Icons';
+import { PayerPicker, SplitPicker, previewSplit, type Split, type Person } from './ExpensePeople';
 import { Face } from '../ui/Faces';
 import Sheet from '../ui/Sheet';
 import { money } from '@/lib/display';
+import { billForMonth, cents, monthKey, PAID_IN_FULL, PARTIAL_PAYMENT, type Bill } from '@/lib/bills';
 
 interface AddExpenseModalProps {
   groupId: string;
@@ -18,13 +20,37 @@ interface AddExpenseModalProps {
   currentMemberId: string;
   initialData?: any;
   groupLabels: string[];
-  recurringTemplate?: any;
+  recurringTemplate?: Bill & { split_type?: Split['splitType']; recurring_expense_splits?: SavedShare[] };
+  paidAlready?: number;
+  paidCycles?: string[];
   cycleDateStr?: string;
-  recurringExpenses?: any[];
+  linkedBillName?: string;
   onClose: () => void;
+  onSaved: (message: string) => void;
 }
 
-type SplitType = 'equal' | 'exact' | 'percentage' | 'shares';
+type SavedShare = { member_id: string; amount_owed: number; percentage: number; shares: number };
+function splitFromRows(people: Person[], splitType: Split['splitType'], rows: SavedShare[]): Split {
+  const saved = (field: 'amount_owed' | 'percentage' | 'shares') =>
+    Object.fromEntries(rows.map(row => [row.member_id, String(row[field])]));
+  return {
+    splitType,
+    selectedMembers: new Set(rows.length ? rows.map(row => row.member_id) : people.map(person => person.id)),
+    exactAmounts: splitType === 'exact' ? saved('amount_owed') : {},
+    percentages: splitType === 'percentage' ? saved('percentage') : {},
+    shareValues: splitType === 'shares' ? saved('shares') : {},
+  };
+}
+
+function monthName(date: string) {
+  return new Date(date.slice(0, 7) + '-01T12:00:00').toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+}
+
+// Calendar months are date-only keys. Keep them independent of the browser time zone.
+function cycleMonth(first: string, offset: number) {
+  const [year, month] = first.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 10);
+}
 
 export default function AddExpenseModal({
   groupId,
@@ -35,23 +61,36 @@ export default function AddExpenseModal({
   initialData,
   groupLabels,
   recurringTemplate,
+  paidAlready = 0,
+  paidCycles = [],
   cycleDateStr,
-  recurringExpenses,
+  linkedBillName,
   onClose,
+  onSaved,
 }: AddExpenseModalProps) {
-  const [description, setDescription] = useState(recurringTemplate?.name || initialData?.description || '');
-  const [date, setDate] = useState(initialData?.date ? new Date(initialData.date).toISOString().split('T')[0] : (cycleDateStr || new Date().toISOString().split('T')[0]));
-  const [selectedLabels, setSelectedLabels] = useState<string[]>(initialData?.labels || (recurringTemplate ? ['Scheduled Expense'] : []));
-  const [splitType, setSplitType] = useState<SplitType>(recurringTemplate?.split_type || initialData?.split_type || 'equal');
+  const todayDate = new Date();
+  const today = `${monthKey(todayDate)}-${String(todayDate.getDate()).padStart(2, '0')}`;
+  const billPayment = !!(recurringTemplate || initialData?.recurring_expense_id);
+  const [partial, setPartial] = useState(false);
+  const [description, setDescription] = useState<string>(recurringTemplate?.name || initialData?.description || '');
+  const [date, setDate] = useState<string>(initialData?.date?.slice(0, 10) ||
+    (cycleDateStr && !cycleDateStr.startsWith(monthKey(todayDate)) ? cycleDateStr : today));
+  const [selectedLabels, setSelectedLabels] = useState<string[]>(initialData?.labels || []);
+  const [panel, setPanel] = useState<'expense' | 'payers' | 'split'>('expense');
+  const [moreLabels, setMoreLabels] = useState(false);
   const [saving, setSaving] = useState('');
   const loading = !!saving;
   const [error, setError] = useState('');
 
-  const todayDate = new Date();
-  const defaultCycleStr = `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, '0')}-01`;
-  const [linkedRecurringId, setLinkedRecurringId] = useState<string>(initialData?.recurring_expense_id || recurringTemplate?.id || '');
-  const [linkedCycleDate, setLinkedCycleDate] = useState<string>(initialData?.cycle_date || cycleDateStr || defaultCycleStr);
-  const [monthsPrepaid, setMonthsPrepaid] = useState<number>(1);
+  const [monthsPrepaid, setMonthsPrepaid] = useState(1);
+  const remaining = cents(Math.max(0, Number(recurringTemplate?.amount || 0) - paidAlready));
+  const months = [1, 2, 3, 6, 12].filter(n => {
+    if (!recurringTemplate || !cycleDateStr || paidAlready || partial) return false;
+    if (['yearly', 'one-time'].includes(recurringTemplate.cycle)) return false;
+    const last = cycleMonth(cycleDateStr, n - 1);
+    if (recurringTemplate.end_date && last > recurringTemplate.end_date) return false;
+    return !paidCycles.some(cycle => cycle >= cycleDateStr && cycle <= last);
+  });
 
   // Payer state — who paid and how much
   const [payers, setPayers] = useState<Record<string, string>>(() => {
@@ -60,70 +99,20 @@ export default function AddExpenseModal({
       initialData.expense_payers.forEach((payer: any) => p[payer.member_id] = String(payer.amount_paid));
       return p;
     }
-    if (recurringTemplate?.recurring_expense_payers?.length) {
-      const p: Record<string, string> = {};
-      recurringTemplate.recurring_expense_payers.forEach((payer: any) => p[payer.member_id] = String(payer.amount_paid));
-      return p;
-    }
-    return { '': recurringTemplate?.amount ? String(recurringTemplate.amount) : '' };
+    return { '': remaining ? String(remaining) : '' };
   });
 
-  // Split state
-  const [selectedMembers, setSelectedMembers] = useState<Set<string>>(() => {
-    if (initialData?.expense_splits?.length) {
-      const s = new Set<string>();
-      initialData.expense_splits.forEach((split: any) => s.add(split.member_id));
-      return s;
-    }
-    if (recurringTemplate?.recurring_expense_splits?.length) {
-      const s = new Set<string>();
-      recurringTemplate.recurring_expense_splits.forEach((split: any) => s.add(split.member_id));
-      return s;
-    }
-    return new Set(members.map((m: any) => m.id));
-  });
+  const people: Person[] = members.map(member => ({
+    id: member.id,
+    name: member.roster_name || member.users?.display_name || 'Unknown',
+    faceIndex: member.faceIndex,
+    faceKey: member.faceKey,
+  }));
 
-  const [exactAmounts, setExactAmounts] = useState<Record<string, string>>(() => {
-    if (initialData?.split_type === 'exact' && initialData?.expense_splits?.length) {
-      const ex: Record<string, string> = {};
-      initialData.expense_splits.forEach((split: any) => ex[split.member_id] = String(split.amount_owed));
-      return ex;
-    }
-    if (recurringTemplate?.split_type === 'exact' && recurringTemplate?.recurring_expense_splits?.length) {
-      const ex: Record<string, string> = {};
-      recurringTemplate.recurring_expense_splits.forEach((split: any) => ex[split.member_id] = String(split.amount_owed));
-      return ex;
-    }
-    return {};
-  });
-
-  const [percentages, setPercentages] = useState<Record<string, string>>(() => {
-    if (initialData?.split_type === 'percentage' && initialData?.expense_splits?.length) {
-      const pc: Record<string, string> = {};
-      initialData.expense_splits.forEach((split: any) => pc[split.member_id] = String(split.percentage));
-      return pc;
-    }
-    if (recurringTemplate?.split_type === 'percentage' && recurringTemplate?.recurring_expense_splits?.length) {
-      const pc: Record<string, string> = {};
-      recurringTemplate.recurring_expense_splits.forEach((split: any) => pc[split.member_id] = String(split.percentage));
-      return pc;
-    }
-    return {};
-  });
-
-  const [shareValues, setShareValues] = useState<Record<string, string>>(() => {
-    if (initialData?.split_type === 'shares' && initialData?.expense_splits?.length) {
-      const sh: Record<string, string> = {};
-      initialData.expense_splits.forEach((split: any) => sh[split.member_id] = String(split.shares));
-      return sh;
-    }
-    if (recurringTemplate?.split_type === 'shares' && recurringTemplate?.recurring_expense_splits?.length) {
-      const sh: Record<string, string> = {};
-      recurringTemplate.recurring_expense_splits.forEach((split: any) => sh[split.member_id] = String(split.shares));
-      return sh;
-    }
-    return {};
-  });
+  // New payments default to everyone even if a bill has an optional custom preset.
+  const [split, setSplit] = useState<Split>(() =>
+    splitFromRows(people, initialData?.split_type || 'equal', initialData?.expense_splits || []));
+  const { splitType, selectedMembers, percentages, shareValues } = split;
 
   // Receipt state
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
@@ -134,86 +123,29 @@ export default function AddExpenseModal({
 
   const total = Object.values(payers).reduce((s, v) => s + (parseFloat(v) || 0), 0);
 
-  // Calculate split preview
-  const splitPreview = useMemo(() => {
-    const activeMembers = members.filter((m: any) => selectedMembers.has(m.id));
-    if (activeMembers.length === 0 || total <= 0) return {};
-
-    const result: Record<string, number> = {};
-
-    switch (splitType) {
-      case 'equal': {
-        const perPerson = Math.floor((total * 100) / activeMembers.length) / 100;
-        const remainder = Math.round((total - perPerson * activeMembers.length) * 100) / 100;
-        activeMembers.forEach((m: any, i: number) => {
-          result[m.id] = perPerson + (i === 0 ? remainder : 0);
-        });
-        break;
-      }
-      case 'exact': {
-        activeMembers.forEach((m: any) => {
-          result[m.id] = parseFloat(exactAmounts[m.id] || '0') || 0;
-        });
-        break;
-      }
-      case 'percentage': {
-        activeMembers.forEach((m: any) => {
-          const pct = parseFloat(percentages[m.id] || '0') || 0;
-          result[m.id] = Math.round((total * pct) / 100 * 100) / 100;
-        });
-        break;
-      }
-      case 'shares': {
-        const totalShares = activeMembers.reduce(
-          (sum: number, m: any) => sum + (parseInt(shareValues[m.id] || '1') || 1),
-          0
-        );
-        activeMembers.forEach((m: any) => {
-          const shares = parseInt(shareValues[m.id] || '1') || 1;
-          result[m.id] = Math.round((total * shares) / totalShares * 100) / 100;
-        });
-        break;
-      }
-    }
-
-    return result;
-  }, [splitType, total, selectedMembers, members, exactAmounts, percentages, shareValues]);
-
-  // Validation
+  const splitPreview = previewSplit(people, total, split);
   const totalSplit = Object.values(splitPreview).reduce((s, v) => s + v, 0);
-
-  let splitMatchesTotal = true;
-  if (splitType === 'exact') {
-    splitMatchesTotal = Math.abs(totalSplit - total) < 0.01;
-  } else if (splitType === 'percentage') {
-    const totalPct = Object.keys(splitPreview).reduce(
-      (s, k) => s + (parseFloat(percentages[k] || '0') || 0), 0
-    );
-    splitMatchesTotal = Math.abs(totalPct - 100) < 0.01;
-  }
-
-  const getMemberName = (memberId: string) => {
-    const member = members.find((m: any) => m.id === memberId);
-    if (!member) return 'Unknown';
-    if (member.roster_name) return member.roster_name;
-    return member.users?.display_name || 'Unknown';
-  };
+  const afterPayment = cents(paidAlready + total);
+  const adjustSplit = splitType === 'exact' && Math.round(totalSplit * 100) !== Math.round(total * 100);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
-    if (!description.trim() || total <= 0) return;
-
-    if (Object.keys(payers).includes('') || selectedMembers.size === 0) {
-      setError('Select a payer and at least one split member.');
+    if (!description.trim() || total <= 0) {
+      setError('Enter the amount and what it was for.');
       return;
     }
-    if (groupLabels && groupLabels.length > 0 && selectedLabels.length === 0) {
+
+    if (Object.keys(payers).includes('') || selectedMembers.size === 0) {
+      setError(!selectedMembers.size ? 'Choose at least one person to split with.' : 'Choose who paid.');
+      return;
+    }
+    if (!billPayment && groupLabels.length > 0 && selectedLabels.length === 0) {
       setError('Please select at least one label for this expense');
       return;
     }
 
-    if (splitType === 'exact' && !splitMatchesTotal) {
+    if (adjustSplit) {
       setError('Split amounts must add up to the total');
       return;
     }
@@ -228,27 +160,37 @@ export default function AddExpenseModal({
       }
     }
 
-    setSaving('Saving expense…');
+    if (partial && remaining && cents(total) >= remaining) {
+      setError('Choose Paid in full or enter less than the remaining amount.');
+      return;
+    }
+    setSaving(billPayment ? 'Saving payment…' : 'Saving expense…');
     setError('');
 
     try {
-      // If initialData exists, it's an edit, we only support editing one expense at a time.
-      // For new prepayments, we loop from 0 to monthsPrepaid - 1
-      const loopCount = initialData ? 1 : monthsPrepaid;
+      // A single bill payment can optionally cover several months.
+      const loopCount = recurringTemplate && !initialData ? monthsPrepaid : 1;
+      let receiptFailed = false;
+      if (recurringTemplate) {
+        if (!cycleDateStr) throw new Error('Select a billing month.');
+        const cycles = Array.from({ length: loopCount }, (_, i) => cycleMonth(cycleDateStr, i));
+        const { data, error } = await supabase.from('expenses')
+          .select('id, total_amount, labels, recurring_expense_id, cycle_date, date')
+          .eq('group_id', groupId).eq('recurring_expense_id', recurringTemplate.id)
+          .eq('is_deleted', false).in('cycle_date', cycles);
+        if (error || !data) throw new Error('Could not check existing payments. Try again.');
+        const latest = billForMonth(recurringTemplate, data);
+        if (latest.settled || latest.paid !== cents(paidAlready)) {
+          throw new Error('Payments have changed. Close this window and check the bill again.');
+        }
+      }
 
       for (let i = 0; i < loopCount; i++) {
         let expenseId = initialData?.id;
-        
-        let currentCycleDate = linkedCycleDate;
-        if (linkedRecurringId && i > 0) {
-          const d = new Date(linkedCycleDate);
-          d.setMonth(d.getMonth() + i);
-          currentCycleDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
-        }
 
         if (initialData) {
           // Update existing expense
-          const { data: updatedExpense, error: expError } = await supabase
+          const { error: expError } = await supabase
             .from('expenses')
             .update({
               description: description.trim(),
@@ -257,8 +199,6 @@ export default function AddExpenseModal({
               currency,
               split_type: splitType,
               date,
-              recurring_expense_id: linkedRecurringId || null,
-              cycle_date: linkedRecurringId ? currentCycleDate : null,
             })
             .eq('id', expenseId)
             .select()
@@ -276,14 +216,14 @@ export default function AddExpenseModal({
             .insert({
               group_id: groupId,
               description: i > 0 ? `${description.trim()} (Month ${i + 1})` : description.trim(),
-              labels: selectedLabels,
+              labels: recurringTemplate ? ['Scheduled Expense', partial ? PARTIAL_PAYMENT : PAID_IN_FULL] : selectedLabels,
               total_amount: total,
               currency,
               split_type: splitType,
               date,
               created_by: currentMemberId,
-              recurring_expense_id: linkedRecurringId || null,
-              cycle_date: linkedRecurringId ? currentCycleDate : null,
+              recurring_expense_id: recurringTemplate?.id || null,
+              cycle_date: recurringTemplate && cycleDateStr ? cycleMonth(cycleDateStr, i) : null,
             })
             .select()
             .single();
@@ -334,18 +274,20 @@ export default function AddExpenseModal({
           setSaving('Uploading receipt…');
           try {
             const receiptUrl = await uploadReceipt(receiptFile, groupId, expenseId);
-            await supabase
+            const { error: receiptError } = await supabase
               .from('expenses')
               .update({ receipt_url: receiptUrl })
               .eq('id', expenseId);
-          } catch (err: any) {
-            console.error('Failed to upload receipt:', err);
-            // Non-fatal, keep going
+            if (receiptError) receiptFailed = true;
+          } catch {
+            receiptFailed = true;
           }
         }
       }
 
-
+      const saved = initialData ? 'Changes saved' : !recurringTemplate ? 'Expense added'
+        : `${recurringTemplate.name} · ${money(currencySymbol, cents(total * loopCount))} ${partial ? 'part payment' : 'paid'}`;
+      onSaved(receiptFailed ? `${saved}. Receipt upload failed.` : saved);
       onClose();
     } catch (err: any) {
       setError(err.message || 'Failed to add expense');
@@ -353,493 +295,178 @@ export default function AddExpenseModal({
     }
   };
 
-  return (
-    <Sheet title={initialData ? 'Edit expense' : 'Add expense'} className="expense-form" onClose={onClose} busy={loading}>
-        <form onSubmit={handleSubmit} className="stack">
-          {/* Description */}
-          <div>
-            <label htmlFor="expense-description" style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-              What was it for?
-            </label>
-            <input
-              type="text"
-              className="input-field"
-              placeholder="e.g. Dinner with friends"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              required
-              id="expense-description"
-            />
-          </div>
+  const returnToExpense = () => setPanel('expense');
+  const open = (next: typeof panel) => {
+    setError('');
+    setPanel(next);
+  };
+  const picker = { people, symbol: currencySymbol, total, onClose: returnToExpense };
 
-          {/* Payer(s) */}
-          <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-              Who paid?
-            </label>
-            {Object.entries(payers).map(([memberId, amount]) => (
-              <div key={memberId} style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
-                <select
-                  className="input-field"
-                  aria-label="Payer"
-                  value={memberId}
-                  onChange={(e) => {
-                    const newPayers = { ...payers };
-                    const oldVal = newPayers[memberId];
-                    delete newPayers[memberId];
-                    newPayers[e.target.value] = oldVal;
-                    setPayers(newPayers);
-                  }}
-                  style={{ flex: 2 }}
-                >
-                  <option disabled value="">Choose payer</option>
-                  {members.map((m: any) => (
-                    <option key={m.id} value={m.id} disabled={m.id !== memberId && m.id in payers}>
-                      {getMemberName(m.id)}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  className="input-field"
-                  aria-label="Amount paid"
-                  placeholder="Amount"
-                  inputMode="decimal"
-                  value={amount}
-                  onChange={(e) => setPayers({ ...payers, [memberId]: e.target.value })}
-                  min="0.01"
-                  step="0.01"
-                  style={{ flex: 1 }}
-                />
-                {Object.keys(payers).length > 1 && (
-                  <button
-                    type="button"
-                    aria-label="Remove payer"
-                    onClick={() => {
-                      const newPayers = { ...payers };
-                      delete newPayers[memberId];
-                      setPayers(newPayers);
-                    }}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: 'var(--accent-danger)',
-                      cursor: 'pointer',
-                      fontSize: '18px',
-                      padding: '0 8px',
-                    }}
-                  >
-                    <AnimatedIcon animationType="hover-bounce"><X size={16} color="currentColor" /></AnimatedIcon>
-                  </button>
-                )}
-              </div>
-            ))}
-            <button
-              type="button"
-              disabled={Object.keys(payers).includes('') || Object.keys(payers).length >= members.length}
-              onClick={() => {
-                const unselected = members.find((m: any) => !(m.id in payers));
-                if (unselected) {
-                  setPayers({ ...payers, [unselected.id]: '' });
-                }
-              }}
-              style={{
-                fontSize: '12px',
-                color: 'var(--accent-primary-light)',
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                fontFamily: 'inherit',
-                padding: '4px 0',
-              }}
-            >
-              + Add another payer
-            </button>
-          </div>
+  if (panel === 'payers') return <PayerPicker {...picker} payers={payers}
+    onApply={values => { setPayers(values); returnToExpense(); }} />;
+  if (panel === 'split') {
+    const rows = recurringTemplate?.recurring_expense_splits;
+    const preset = rows?.length && rows.every(row => people.some(person => person.id === row.member_id))
+      ? splitFromRows(people, recurringTemplate?.split_type || 'equal', rows) : undefined;
+    return <SplitPicker {...picker} split={split} preset={preset}
+      onApply={values => { setSplit(values); returnToExpense(); }} />;
+  }
 
-          <div className="expense-summary">
-            <div><small>Total from payers</small><output id="expense-amount">{money(currencySymbol,total)}</output></div>
-            <label>Date
-              <input aria-label="Expense date" type="date" className="input-field" value={date}
-                onChange={e => setDate(e.target.value)} id="expense-date" />
-            </label>
-          </div>
+  const payerIds = Object.keys(payers);
+  const multi = payerIds.length > 1;
+  const payer = people.find(person => person.id === payerIds[0]);
+  const amount = payers[payerIds[0]] || '';
+  const sharing = people.filter(person => selectedMembers.has(person.id));
+  const count = sharing.length;
+  const excluded = people.filter(person => !selectedMembers.has(person.id));
+  const participants = !excluded.length ? `Everyone (${count})`
+    : count === 1 ? sharing[0].name
+    : excluded.length === 1 ? `All except ${excluded[0].name}` : `${count} of ${people.length} people`;
+  const method = { equal: 'Split equally', percentage: 'By percentage', exact: 'Exact amounts', shares: 'By shares' };
+  const owed = Object.values(splitPreview).map(value => Math.round(value * 100));
+  const even = owed.every(value => value === owed[0]);
+  const perPerson = even ? (owed[0] || 0) / 100 : Math.round(total * 100 / count) / 100;
+  const showShare = splitType === 'equal' && total > 0 && count > 1;
+  const paidDate = date && new Date(date + 'T12:00:00');
+  const dateLabel = !paidDate ? 'Set date' : paidDate.toDateString() === todayDate.toDateString()
+    ? 'Today' : paidDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'short',
+      year: todayDate.getFullYear() === paidDate.getFullYear() ? undefined : 'numeric' });
+  const visibleLabels = moreLabels ? groupLabels : groupLabels.filter((label, index) =>
+    index < 3 || selectedLabels.includes(label));
+  const title = initialData ? (billPayment ? 'Edit payment' : 'Edit expense') : recurringTemplate ? 'Record payment' : 'Add expense';
+  const submitLabel = initialData ? 'Save changes' : monthsPrepaid > 1 ? `Record ${monthsPrepaid} payments` : title;
 
-          {/* Link to Scheduled Expense */}
-          {recurringExpenses && recurringExpenses.length > 0 && (
-            <details className="bill-link" open={!!linkedRecurringId}>
-              <summary>Link to a bill{!linkedRecurringId && ' (optional)'}</summary>
-              <div className="link-options">
-                <select
-                  className="input-field"
-                  aria-label="Bill"
-                  value={linkedRecurringId}
-                  onChange={e => { setLinkedRecurringId(e.target.value); setMonthsPrepaid(1); }}
-                  style={{ flex: 2, padding: '8px 12px', fontSize: '13px' }}
-                >
-                  <option value="">-- None --</option>
-                  {recurringExpenses.map(re => {
-                    const startStr = new Date(re.start_date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
-                    const endStr = re.end_date ? new Date(re.end_date).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'Ongoing';
-                    return (
-                      <option key={re.id} value={re.id}>
-                        {re.name} ({startStr} - {endStr})
-                      </option>
-                    );
-                  })}
-                </select>
-                
-                {linkedRecurringId && (
-                  <input
-                    aria-label="Billing month"
-                    type="month"
-                    className="input-field"
-                    value={linkedCycleDate.substring(0, 7)}
-                    onChange={(e) => setLinkedCycleDate(`${e.target.value}-01`)}
-                    style={{ flex: 1, padding: '8px 12px', fontSize: '13px' }}
-                  />
-                )}
-                {linkedRecurringId && !initialData && (
-                  <select
-                    className="input-field"
-                    aria-label="Months to pay"
-                    value={monthsPrepaid}
-                    onChange={(e) => setMonthsPrepaid(parseInt(e.target.value))}
-                    style={{ flex: 1, padding: '8px 12px', fontSize: '13px' }}
-                  >
-                    {[1, 2, 3, 6, 12].map(n => (
-                      <option key={n} value={n}>Prepay {n} Month{n > 1 ? 's' : ''}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
-              {linkedRecurringId && monthsPrepaid > 1 && <p>{monthsPrepaid} expenses totaling {money(currencySymbol, total * monthsPrepaid)} will be recorded.</p>}
-            </details>
-          )}
-
-          {/* Labels */}
-          {groupLabels && groupLabels.length > 0 && (
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-                Labels (required)
-              </label>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                {groupLabels.map((label) => {
-                  const isSelected = selectedLabels.includes(label);
-                  return (
-                    <button
-                      key={label}
-                      aria-pressed={isSelected}
-                      type="button"
-                      onClick={() => {
-                        if (isSelected) {
-                          setSelectedLabels(selectedLabels.filter((l) => l !== label));
-                        } else {
-                          setSelectedLabels([...selectedLabels, label]);
-                        }
-                      }}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: '20px',
-                        fontSize: '12px',
-                        fontWeight: 500,
-                        border: `1px solid ${isSelected ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                        background: isSelected ? 'rgba(108, 92, 231, 0.1)' : 'transparent',
-                        color: isSelected ? 'var(--accent-primary-light)' : 'var(--text-secondary)',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s ease',
-                      }}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
+  return <Sheet title={title} className="expense-form"
+    onClose={onClose} busy={loading}>
+    <form onSubmit={handleSubmit} onInput={() => setError('')}>
+      <fieldset disabled={loading} className="expense-fields">
+        {recurringTemplate && cycleDateStr && <div className="payment-cycle between">
+          <strong>{recurringTemplate.name}<small>{monthName(cycleDateStr)}</small></strong>
+          {months.length > 1 && !['one-time', 'yearly'].includes(recurringTemplate.cycle) &&
+            <label>Months to pay
+              <select aria-label="Months to pay" value={monthsPrepaid} onChange={e => setMonthsPrepaid(Number(e.target.value))}>
+                {months.map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>}
+        </div>}
+        {initialData?.recurring_expense_id && <small className="row">
+          <CalendarIcon size={16} /> {linkedBillName || 'Bill payment'}{initialData.cycle_date && ` · ${monthName(initialData.cycle_date)}`}
+        </small>}
+        <div className="expense-entry">
+          {recurringTemplate && <small>{monthsPrepaid > 1 ? 'Amount per month' : 'Amount paid'}</small>}
+          {multi ? <button type="button" className="expense-value" onClick={() => open('payers')}>
+            <output id="expense-amount">{money(currencySymbol, total)}</output><ChevronDown size={19} />
+          </button> : <label className="expense-value">
+            <span className="expense-currency">{currencySymbol}</span>
+            <input aria-label="Amount paid" id="expense-amount" type="number" step="0.01" min="0.01"
+              placeholder="0.00" inputMode="decimal" required value={amount}
+              style={{ width: `${Math.max(3.7, amount.length + 0.25)}ch` }}
+              onChange={e => setPayers({ [payerIds[0]]: e.target.value })} />
+            <span aria-hidden="true" className="expense-formatted">{money(currencySymbol, total).slice(currencySymbol.length)}</span>
+          </label>}
+          {recurringTemplate ? <>
+            <div className="segments" role="group" aria-label="Payment type">
+              <button type="button" aria-pressed={!partial} onClick={() => { setPartial(false); setError(''); }}>Paid in full</button>
+              <button type="button" aria-pressed={partial} onClick={() => {
+                setPartial(true); setMonthsPrepaid(1); setError('');
+              }}>Partial payment</button>
             </div>
-          )}
+            {cycleDateStr && total > 0 && monthsPrepaid === 1 && <p className="payment-note" aria-live="polite">
+              {partial ? remaining ? cents(total) < remaining
+                ? `${money(currencySymbol, cents(remaining - total))} will still be due.` : 'This covers the remaining amount.'
+                : 'The bill stays open for another payment.'
+                : `Clears ${monthName(cycleDateStr)} at ${money(currencySymbol, afterPayment)}.`}
+              {!partial && !!remaining && cents(total) !== remaining && ` Usual bill stays ${money(currencySymbol, Number(recurringTemplate.amount))}.`}
+            </p>}
+          </> : <input type="text" aria-label="Description" id="expense-description" placeholder="What was it for?"
+            autoComplete="off" required value={description} onChange={e => setDescription(e.target.value)} />}
+        </div>
 
-          {/* Split Type */}
-          <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '8px', color: 'var(--text-secondary)' }}>
-              Split type
-            </label>
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {(['equal', 'exact', 'percentage', 'shares'] as SplitType[]).map((type) => (
-                <button
-                  key={type}
-                  aria-pressed={splitType === type}
-                  type="button"
-                  onClick={() => setSplitType(type)}
-                  style={{
-                    flex: 1,
-                    padding: '8px',
-                    borderRadius: '8px',
-                    border: `1px solid ${splitType === type ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                    background: splitType === type ? 'rgba(108, 92, 231, 0.1)' : 'transparent',
-                    color: splitType === type ? 'var(--accent-primary-light)' : 'var(--text-muted)',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    fontFamily: 'inherit',
-                    transition: 'all 0.2s',
-                    textTransform: 'capitalize',
-                  }}
-                >
-                  {type === 'percentage' ? '%' : type}
-                </button>
-              ))}
-            </div>
+        <div className="expense-list">
+          <button type="button" className="expense-choice" onClick={() => open('payers')}>
+            <span>Paid by</span>
+            <span className="expense-answer">
+              {multi ? `${payerIds.length} people` : payer
+                ? <><Face index={payer.faceIndex} storageKey={payer.faceKey} />{payer.name}</>
+                : 'Choose payer'}
+            </span>
+            <ChevronRight size={18} />
+          </button>
+          <button type="button" className="expense-choice" onClick={() => open('split')}>
+            <span>{method[splitType]}
+              {showShare && <small>{even ? '' : '≈ '}{money(currencySymbol, perPerson)} each</small>}
+              {adjustSplit && <small className="danger">Update amounts</small>}
+            </span>
+            <span className="expense-answer">
+              <span className="expense-faces">{sharing.slice(0, 3).map(person =>
+                <Face key={person.id} index={person.faceIndex} storageKey={person.faceKey} />)}</span>
+              {participants}
+            </span>
+            <ChevronRight size={18} />
+          </button>
+        </div>
+
+        {!billPayment && groupLabels.length > 0 && <div className="expense-tags" role="group" aria-label="Labels">
+          <div className="between">
+            <strong>{selectedLabels.length ? 'Labels' : 'Choose a label'}</strong>
+            {groupLabels.length > 3 && <button type="button" className="text-link" aria-expanded={moreLabels}
+              onClick={() => setMoreLabels(!moreLabels)}>{moreLabels ? 'Show less' : 'All labels'} <ChevronDown size={15} /></button>}
           </div>
-
-          {/* Split Details */}
-          <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '8px', color: 'var(--text-secondary)' }}>
-              Split between
-            </label>
-            <div style={{
-              maxHeight: '200px',
-              overflowY: 'auto',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-            }}>
-              {members.map((m: any) => {
-                const isSelected = selectedMembers.has(m.id);
-                const name = getMemberName(m.id);
-
-                return (
-                  <div key={m.id} className="split-person" style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    background: isSelected ? 'var(--bg-secondary)' : 'transparent',
-                    border: `1px solid ${isSelected ? 'var(--border-subtle)' : 'transparent'}`,
-                    opacity: isSelected ? 1 : 0.5,
-                  }}>
-                    <Face index={m.faceIndex} storageKey={m.faceKey} />
-                    <input
-                      type="checkbox"
-                      aria-label={name}
-                      checked={isSelected}
-                      onChange={() => {
-                        const next = new Set(selectedMembers);
-                        if (next.has(m.id)) next.delete(m.id);
-                        else next.add(m.id);
-                        setSelectedMembers(next);
-                      }}
-                      style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
-                    />
-                    <span style={{ flex: 1, fontSize: '13px', fontWeight: 500 }}>
-                      {name}
-
-                    </span>
-
-                    {isSelected && splitType === 'exact' && (
-                      <input
-                        type="number"
-                        className="input-field"
-                        placeholder="0.00"
-                        aria-label={name + ' exact amount'}
-                        value={exactAmounts[m.id] || ''}
-                        onChange={(e) => setExactAmounts({ ...exactAmounts, [m.id]: e.target.value })}
-                        step="0.01"
-                        min="0"
-                        style={{ width: '100px', padding: '6px 10px', fontSize: '13px' }}
-                      />
-                    )}
-                    {isSelected && splitType === 'percentage' && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <input
-                          type="number"
-                          className="input-field"
-                          placeholder="0"
-                          aria-label={name + ' percentage'}
-                          value={percentages[m.id] || ''}
-                          onChange={(e) => setPercentages({ ...percentages, [m.id]: e.target.value })}
-                          step="0.01"
-                          min="0"
-                          max="100"
-                          style={{ width: '70px', padding: '6px 10px', fontSize: '13px' }}
-                        />
-                        <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>%</span>
-                      </div>
-                    )}
-                    {isSelected && splitType === 'shares' && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <input
-                          type="number"
-                          className="input-field"
-                          aria-label={name + ' shares'}
-                          value={shareValues[m.id] || '1'}
-                          onChange={(e) => setShareValues({ ...shareValues, [m.id]: e.target.value })}
-                          min="1"
-                          style={{ width: '60px', padding: '6px 10px', fontSize: '13px' }}
-                        />
-                        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>shares</span>
-                      </div>
-                    )}
-
-                    {/* Preview amount */}
-                    {isSelected && total > 0 && (
-                      <span style={{
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--accent-primary-light)',
-                        minWidth: '60px',
-                        textAlign: 'right',
-                      }}>
-                        {currencySymbol}{(splitPreview[m.id] || 0).toFixed(2)}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Split validation */}
-            {total > 0 && splitType === 'exact' && (
-              <div style={{
-                marginTop: '8px',
-                fontSize: '12px',
-                color: splitMatchesTotal ? 'var(--accent-success)' : 'var(--accent-danger)',
-                fontWeight: 500,
-              }}>
-                Total: {currencySymbol}{totalSplit.toFixed(2)} / {currencySymbol}{total.toFixed(2)}
-                {splitMatchesTotal ? ' ✓' : ` (${currencySymbol}${Math.abs(total - totalSplit).toFixed(2)} remaining)`}
-              </div>
-            )}
-            {total > 0 && splitType === 'percentage' && (
-              <div style={{
-                marginTop: '8px',
-                fontSize: '12px',
-                color: splitMatchesTotal ? 'var(--accent-success)' : 'var(--accent-danger)',
-                fontWeight: 500,
-              }}>
-                {(() => {
-                  const totalPct = [...selectedMembers].reduce(
-                    (s, k) => s + (parseFloat(percentages[k] || '0') || 0), 0
-                  );
-                  return `${totalPct.toFixed(1)}% / 100%${Math.abs(totalPct - 100) < 0.01 ? ' ✓' : ''}`;
-                })()}
-              </div>
-            )}
+          <div className="row">
+            {visibleLabels.map(label => {
+              const chosen = selectedLabels.includes(label);
+              return <button type="button" key={label} aria-pressed={chosen}
+                onClick={() => {
+                  setError('');
+                  setSelectedLabels(chosen ? selectedLabels.filter(item => item !== label) : [...selectedLabels, label]);
+                }}>{chosen && <Check size={14} />}{label}</button>;
+            })}
           </div>
+        </div>}
 
-          {/* Receipt Upload */}
-          <div>
-            <label style={{ display: 'block', fontSize: '13px', fontWeight: 500, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-              Receipt (optional)
-            </label>
-            <input
-              ref={receiptRef}
-              type="file"
-              accept="image/*,.pdf"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  if (file.size > 5 * 1024 * 1024) {
-                    setError('Receipt file too large (max 5MB)');
-                    return;
-                  }
-                  setReceiptFile(file);
-                  if (file.type.startsWith('image/')) {
-                    const reader = new FileReader();
-                    reader.onload = (ev) => setReceiptPreview(ev.target?.result as string);
-                    reader.readAsDataURL(file);
-                  } else {
-                    setReceiptPreview(null);
-                  }
-                }
-              }}
-              style={{ display: 'none' }}
-            />
-            {receiptFile ? (
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '12px',
-                padding: '10px 14px',
-                borderRadius: '10px',
-                background: 'var(--bg-secondary)',
-                border: '1px solid var(--border-subtle)',
-              }}>
-                {receiptPreview && (
-                  <img src={receiptPreview} alt="" style={{ width: '40px', height: '40px', borderRadius: '6px', objectFit: 'cover' }} />
-                )}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <p style={{ fontSize: '13px', fontWeight: 500, wordBreak: 'break-word' }}>
-                    {receiptFile.name}
-                  </p>
-                  <p style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                    {(receiptFile.size / 1024).toFixed(0)} KB
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => { setReceiptFile(null); setReceiptPreview(null); }}
-                  style={{ background: 'none', border: 'none', color: 'var(--accent-danger)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                >
-                  <AnimatedIcon animationType="hover-bounce"><X size={16} color="currentColor" /></AnimatedIcon>
-                </button>
-              </div>
-            ) : (
-              <div
-                onClick={() => receiptRef.current?.click()}
-                style={{
-                  padding: '16px',
-                  borderRadius: '10px',
-                  border: '2px dashed var(--border-subtle)',
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s',
-                  fontSize: '13px',
-                  color: 'var(--text-muted)',
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.borderColor = 'var(--accent-primary)'}
-                onMouseLeave={(e) => e.currentTarget.style.borderColor = 'var(--border-subtle)'}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                  <AnimatedIcon animationType="hover-bounce"><Paperclip size={16} color="currentColor" /></AnimatedIcon> Click to attach a receipt image or PDF
-                </div>
-              </div>
-            )}
-          </div>
+        <div className="expense-extras">
+          <label className="expense-day">
+            <CalendarIcon size={17} />
+            <span>{!billPayment ? dateLabel : dateLabel === 'Today' ? 'Paid today' : `Paid on ${dateLabel}`}</span>
+            <input aria-label="Expense date" type="date" value={date} id="expense-date" required
+              onChange={e => setDate(e.target.value)} />
+          </label>
+          <button type="button" onClick={() => receiptRef.current?.click()}>
+            <Paperclip size={16} /> {receiptFile || initialData?.receipt_url ? 'Replace receipt' : 'Receipt'}
+          </button>
+          <input ref={receiptRef} type="file" accept="image/*,.pdf" hidden aria-label="Attach receipt"
+            onChange={e => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              if (file.size > 5 * 1024 * 1024) {
+                setError('Choose a receipt smaller than 5 MB.');
+                return;
+              }
+              setReceiptFile(file);
+              setReceiptPreview(null);
+              if (file.type.startsWith('image/')) {
+                const reader = new FileReader();
+                reader.onload = () => setReceiptPreview(reader.result as string);
+                reader.readAsDataURL(file);
+              }
+            }} />
+        </div>
+        {receiptFile && <div className="row expense-file">
+          {receiptPreview ? <img src={receiptPreview} alt="" width="44" height="44" /> : <ReceiptIcon />}
+          <span>{receiptFile.name}<small>{(receiptFile.size / 1024).toFixed(0)} KB</small></span>
+          <button type="button" aria-label="Remove receipt" className="round"
+            onClick={() => { setReceiptFile(null); setReceiptPreview(null); }}><X size={17} /></button>
+        </div>}
+      </fieldset>
 
-          {/* Error */}
-          {error && (
-            <div style={{
-              padding: '10px 14px',
-              borderRadius: '10px',
-              background: 'rgba(255, 107, 107, 0.1)',
-              border: '1px solid rgba(255, 107, 107, 0.2)',
-              color: 'var(--accent-danger)',
-              fontSize: '13px',
-            }}>
-              {error}
-            </div>
-          )}
-
-          {/* Buttons */}
-          <div className="wizard-actions">
-            <button type="button" disabled={loading} onClick={onClose} className="btn-secondary" style={{ flex: 1 }}>
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn-primary"
-              disabled={loading || !description.trim() || total <= 0}
-              style={{
-                flex: 1,
-                opacity: loading || !description.trim() || total <= 0 ? 0.6 : 1,
-              }}
-              id="expense-submit"
-            >
-              {loading ? <Busy>{saving}</Busy> : initialData ? 'Save Changes' : 'Add Expense'}
-            </button>
-          </div>
-        </form>
-    </Sheet>
-  );
+      <div className="expense-footer">
+        {monthsPrepaid > 1 && <p>{monthsPrepaid} payments totaling <strong>{money(currencySymbol, total * monthsPrepaid)}</strong> will be recorded.</p>}
+        {error && <p role="alert" className="danger">{error}</p>}
+        <button id="expense-submit" type="submit" className="btn-primary" disabled={loading}>
+          {loading ? <Busy>{saving}</Busy> : submitLabel}
+        </button>
+      </div>
+    </form>
+  </Sheet>;
 }

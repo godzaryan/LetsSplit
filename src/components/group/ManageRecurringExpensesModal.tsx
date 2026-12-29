@@ -318,46 +318,50 @@ export default function ManageRecurringExpensesModal({
               </div>
             </div>
 
-            {/* Split Type */}
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '8px' }}>How is this bill split?</label>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                {(['equal', 'exact', 'percentage', 'shares'] as SplitType[]).map((type) => (
-                  <button key={type} type="button" onClick={() => setSplitType(type)} style={{
-                    flex: 1, padding: '8px', borderRadius: '8px',
-                    border: `1px solid ${splitType === type ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
-                    background: splitType === type ? 'rgba(108, 92, 231, 0.1)' : 'transparent',
-                    color: splitType === type ? 'var(--accent-primary-light)' : 'var(--text-muted)',
-                    fontSize: '12px', fontWeight: 600, cursor: 'pointer', textTransform: 'capitalize'
-                  }}>
-                    {type === 'percentage' ? '%' : type}
-                  </button>
-                ))}
+            <details className="bill-preset">
+              <summary>Optional split preset</summary>
+              <p>Payments start with everyone sharing equally. Choose this preset from Split expense when needed.</p>
+              {/* Split Type */}
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '8px' }}>How is this bill split?</label>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  {(['equal', 'exact', 'percentage', 'shares'] as SplitType[]).map((type) => (
+                    <button key={type} type="button" onClick={() => setSplitType(type)} style={{
+                      flex: 1, padding: '8px', borderRadius: '8px',
+                      border: `1px solid ${splitType === type ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
+                      background: splitType === type ? 'rgba(108, 92, 231, 0.1)' : 'transparent',
+                      color: splitType === type ? 'var(--accent-primary-light)' : 'var(--text-muted)',
+                      fontSize: '12px', fontWeight: 600, cursor: 'pointer', textTransform: 'capitalize'
+                    }}>
+                      {type === 'percentage' ? '%' : type}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            {/* Involved Members */}
-            <div>
-              <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '8px' }}>Who contributes to this bill?</label>
-              <div style={{ background: 'var(--bg-secondary)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-subtle)', maxHeight: '200px', overflowY: 'auto' }}>
-                {members.filter(m => m.roster_state !== 'archived' || selectedMembers.has(m.id)).map(m => {
-                  const isSel = selectedMembers.has(m.id);
-                  return (
-                    <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px', opacity: isSel ? 1 : 0.5 }}>
-                      <input type="checkbox" checked={isSel} onChange={() => {
-                        const nxt = new Set(selectedMembers);
-                        if (nxt.has(m.id)) nxt.delete(m.id); else nxt.add(m.id);
-                        setSelectedMembers(nxt);
-                      }} style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }} />
-                      <span style={{ fontSize: '13px', flex: 1, color: 'var(--text-primary)' }}>{getMemberName(m.id)}</span>
-                      {isSel && splitType === 'exact' && <input type="number" className="input-field" placeholder="0.00" value={exactAmounts[m.id]||''} onChange={e => setExactAmounts({...exactAmounts, [m.id]: e.target.value})} style={{ width: '80px', padding: '4px 8px', fontSize: '12px' }} />}
-                      {isSel && splitType === 'percentage' && <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><input type="number" className="input-field" placeholder="0" value={percentages[m.id]||''} onChange={e => setPercentages({...percentages, [m.id]: e.target.value})} style={{ width: '60px', padding: '4px 8px', fontSize: '12px' }} /><span style={{fontSize:'12px', color:'var(--text-muted)'}}>%</span></div>}
-                      {isSel && splitType === 'shares' && <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><input type="number" className="input-field" value={shareValues[m.id]||'1'} onChange={e => setShareValues({...shareValues, [m.id]: e.target.value})} style={{ width: '50px', padding: '4px 8px', fontSize: '12px' }} /><span style={{fontSize:'12px', color:'var(--text-muted)'}}>sh</span></div>}
-                    </div>
-                  );
-                })}
+              {/* Involved Members */}
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '8px' }}>Who contributes to this bill?</label>
+                <div style={{ background: 'var(--bg-secondary)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-subtle)', maxHeight: '200px', overflowY: 'auto' }}>
+                  {members.filter(m => m.roster_state !== 'archived' || selectedMembers.has(m.id)).map(m => {
+                    const isSel = selectedMembers.has(m.id);
+                    return (
+                      <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px', opacity: isSel ? 1 : 0.5 }}>
+                        <input type="checkbox" checked={isSel} onChange={() => {
+                          const nxt = new Set(selectedMembers);
+                          if (nxt.has(m.id)) nxt.delete(m.id); else nxt.add(m.id);
+                          setSelectedMembers(nxt);
+                        }} style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }} />
+                        <span style={{ fontSize: '13px', flex: 1, color: 'var(--text-primary)' }}>{getMemberName(m.id)}</span>
+                        {isSel && splitType === 'exact' && <input type="number" className="input-field" placeholder="0.00" value={exactAmounts[m.id]||''} onChange={e => setExactAmounts({...exactAmounts, [m.id]: e.target.value})} style={{ width: '80px', padding: '4px 8px', fontSize: '12px' }} />}
+                        {isSel && splitType === 'percentage' && <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><input type="number" className="input-field" placeholder="0" value={percentages[m.id]||''} onChange={e => setPercentages({...percentages, [m.id]: e.target.value})} style={{ width: '60px', padding: '4px 8px', fontSize: '12px' }} /><span style={{fontSize:'12px', color:'var(--text-muted)'}}>%</span></div>}
+                        {isSel && splitType === 'shares' && <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><input type="number" className="input-field" value={shareValues[m.id]||'1'} onChange={e => setShareValues({...shareValues, [m.id]: e.target.value})} style={{ width: '50px', padding: '4px 8px', fontSize: '12px' }} /><span style={{fontSize:'12px', color:'var(--text-muted)'}}>sh</span></div>}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            </details>
 
             {error && <div style={{ color: 'var(--accent-danger)', fontSize: '13px', padding: '8px', background: 'rgba(255,0,0,0.1)', borderRadius: '8px' }}>{error}</div>}
 

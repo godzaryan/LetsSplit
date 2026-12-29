@@ -2,11 +2,9 @@ import { ArrowUpRight, History } from 'lucide-react';
 import { CalendarIcon } from '../ui/Icons';
 import { money } from '@/lib/display';
 
-type Expense = {
-  description: string; date: string; total_amount: number; labels: string[] | null;
-  recurring_expense_id: string | null; cycle_date: string | null;
-};
-type Bill = { id: string; name: string; amount: number; cycle: string; start_date: string; end_date?: string };
+import { activeInMonth, billForMonth, monthKey, type Bill, type BillPayment } from '@/lib/bills';
+
+type Expense = BillPayment & { description: string };
 export type Activity = { id: string; action: string; created_at: string; entity_type: string };
 
 function activityLabel(entity: string, action: string) {
@@ -20,8 +18,8 @@ export default function GroupInsights({ expenses, bills, activity, symbol, onBil
   onBills: () => void; onActivity: () => void;
 }) {
   const today = new Date();
-  const month = today.toISOString().slice(0, 7);
-  const lastMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+  const month = monthKey(today);
+  const lastMonth = monthKey(new Date(today.getFullYear(), today.getMonth() - 1, 1));
   const sum = (rows: Expense[]) => rows.reduce((total, row) => total + Number(row.total_amount), 0);
   const current = expenses.filter(e => e.date.startsWith(month));
   const total = sum(current);
@@ -29,17 +27,14 @@ export default function GroupInsights({ expenses, bills, activity, symbol, onBil
   const largest = current.toSorted((a, b) => b.total_amount - a.total_amount)[0];
   const labels = new Map<string,number>();
   for (const e of current) {
-    const buckets = e.labels?.length ? e.labels : ['Uncategorized'];
+    const buckets = e.recurring_expense_id ? ['Bills'] : e.labels?.length ? e.labels : ['Uncategorized'];
     for (const label of buckets) labels.set(label, (labels.get(label) ?? 0) + Number(e.total_amount) / buckets.length);
   }
   const upcoming = bills?.flatMap(bill => {
-    const start = bill.start_date.slice(0, 7);
-    if (start > month || (bill.end_date && bill.end_date.slice(0, 7) < month)
-      || (bill.cycle === 'yearly' && start.slice(5) !== month.slice(5)) || (bill.cycle === 'one-time' && start !== month)) return [];
-    const paid = expenses.filter(e => e.recurring_expense_id === bill.id && (bill.cycle === 'one-time' || e.cycle_date === month + '-01'));
-    const remaining = Number(bill.amount) - sum(paid);
-    if (remaining <= 0 && paid.length) return [];
-    return [{ ...bill, remaining }];
+    if (!activeInMonth(bill, month)) return [];
+    const payments = expenses.filter(e => e.recurring_expense_id === bill.id && e.cycle_date === month + '-01');
+    const { settled, remaining } = billForMonth(bill, payments);
+    return settled ? [] : [{ ...bill, remaining }];
   });
 
   return <div className="insights">

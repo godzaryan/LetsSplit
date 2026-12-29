@@ -1,0 +1,48 @@
+export type Bill = {
+  id: string;
+  name: string;
+  cycle: string;
+  start_date: string;
+  end_date?: string | null;
+  amount: number;
+};
+
+export type BillPayment = {
+  id: string;
+  total_amount: number;
+  labels: string[] | null;
+  date: string;
+  recurring_expense_id: string | null;
+  cycle_date: string | null;
+  expense_payers?: { member_id: string; amount_paid: number }[];
+};
+
+// New bill payments use the existing expense labels. Older rows keep their original
+// target-based status. Ordinary expenses never participate in bill reconciliation.
+export const PAID_IN_FULL = 'Bill paid in full';
+export const PARTIAL_PAYMENT = 'Partial bill payment';
+
+export function monthKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function activeInMonth(bill: Bill, month: string) {
+  const start = bill.start_date.slice(0, 7);
+  if (month < start || (bill.end_date && month > bill.end_date.slice(0, 7))) return false;
+  if (bill.cycle === 'one-time') return month === start;
+  if (bill.cycle === 'yearly') return month.slice(5) === start.slice(5);
+  return true;
+}
+
+export const cents = (value: number) => Math.round(value * 100) / 100;
+
+export function billForMonth(bill: Bill, payments: BillPayment[]) {
+  const target = Number(bill.amount || 0);
+  const paid = cents(payments.reduce((sum, entry) => sum + Number(entry.total_amount), 0));
+  const final = payments.some(entry => entry.labels?.includes(PAID_IN_FULL));
+  const settled = final || (target > 0 ? paid >= target
+    : payments.some(entry => !entry.labels?.includes(PARTIAL_PAYMENT)));
+  const remaining = settled ? 0 : cents(Math.max(0, target - paid));
+  const extra = !final && target > 0 ? cents(Math.max(0, paid - target)) : 0;
+  return { bill, payments, target, paid, settled, remaining, extra };
+}
