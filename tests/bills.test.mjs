@@ -1,7 +1,7 @@
 // Run with Node 24 using node --test tests/bills.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activeInMonth, billForMonth, PAID_IN_FULL, PARTIAL_PAYMENT } from '../src/lib/bills.ts';
+import { activeInMonth, billForMonth, createBillCalendar, PAID_IN_FULL, PARTIAL_PAYMENT } from '../src/lib/bills.ts';
 
 const rent = Object.freeze({ id: 'rent', amount: 8200, cycle: 'monthly', start_date: '2026-01-01' });
 const payment = (amount, status) => ({
@@ -46,4 +46,31 @@ test('calendar includes only the configured months, including schedule boundarie
   assert.equal(activeInMonth({ ...rent, cycle: 'one-time' }, '2027-01'), false);
   assert.equal(activeInMonth({ ...rent, cycle: 'yearly' }, '2027-01'), true);
   assert.equal(activeInMonth({ ...rent, cycle: 'yearly' }, '2027-02'), false);
+});
+
+test('tab count follows the calendar cycle, including partial and variable bills', () => {
+  const power = { ...rent, id: 'power', amount: 0 };
+  const entry = (bill, cycle, amount, status) => ({
+    ...payment(amount, status), recurring_expense_id: bill, cycle_date: cycle, date: '2026-03-01',
+  });
+  const month = createBillCalendar([rent, power], [
+    entry('rent', '2026-01-01', 7500, PAID_IN_FULL),
+    entry('power', '2026-01-01', 50, PARTIAL_PAYMENT),
+    entry('rent', '2026-02-01', 6000, PARTIAL_PAYMENT),
+    entry('rent', '2026-02-01', 1500, PAID_IN_FULL),
+    entry('power', '2026-02-01', 50),
+    entry(null, null, 8200),
+  ]);
+  assert.equal(month('2026-01').left, 1);
+  assert.equal(month('2026-02').left, 0);
+  assert.equal(month('2026-03').left, 2);
+  assert.equal(month('2026-03').hasHistory, false);
+});
+
+test('old payments retain their history without adding bills to the count', () => {
+  const month = createBillCalendar([], [
+    { ...payment(700), date: '2025-12-15', cycle_date: null, recurring_expense_id: 'retired' },
+  ]);
+  assert.deepEqual(month('2025-12'), { entries: [], left: 0, hasHistory: true });
+  assert.equal(month('2026-01').hasHistory, false);
 });

@@ -1,5 +1,6 @@
 'use client';
 
+import { money } from '@/lib/display';
 import AnimatedIcon from '../ui/AnimatedIcon';
 import { CheckCircle2 } from 'lucide-react';
 
@@ -22,6 +23,8 @@ export default function BalanceSummary({
   currentMemberId,
   onSettleUp,
 }: BalanceSummaryProps) {
+  const outstanding = simplifiedDebts.reduce((sum, debt) => sum + debt.amount, 0);
+
   // Sort members by balance
   const sortedMembers = [...members].sort((a, b) => {
     return (netBalances[b.id] || 0) - (netBalances[a.id] || 0);
@@ -42,10 +45,10 @@ export default function BalanceSummary({
               Simplified Debts
             </h3>
             <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-              Minimum transactions to settle up
+              {outstanding ? money(currencySymbol, outstanding) + ' outstanding' : 'All settled'}
             </p>
           </div>
-          {simplifiedDebts.length > 0 && (
+          {members.length > 0 && (
             <button className="btn-primary" onClick={onSettleUp} style={{ fontSize: '12px', padding: '6px 12px' }}>
               Settle Up
             </button>

@@ -46,3 +46,25 @@ export function billForMonth(bill: Bill, payments: BillPayment[]) {
   const extra = !final && target > 0 ? cents(Math.max(0, paid - target)) : 0;
   return { bill, payments, target, paid, settled, remaining, extra };
 }
+
+// Index payments once so the tab count and the calendar use the same billing cycles.
+export function createBillCalendar(recurringExpenses: Bill[], expenses: BillPayment[]) {
+  const payments = new Map<string, BillPayment[]>();
+  const history = new Set<string>();
+  for (const entry of expenses) {
+    if (!entry.recurring_expense_id) continue;
+    history.add((entry.cycle_date || entry.date).slice(0, 7));
+    if (!entry.cycle_date) continue;
+    const key = entry.cycle_date.slice(0, 7) + entry.recurring_expense_id;
+    const list = payments.get(key) ?? [];
+    list.push(entry);
+    payments.set(key, list);
+  }
+
+  return (month: string) => {
+    const entries = recurringExpenses.filter(bill => activeInMonth(bill, month))
+      .map(bill => billForMonth(bill, payments.get(month + bill.id) ?? []));
+    const left = entries.filter(item => !item.settled).length;
+    return { entries, left, hasHistory: history.has(month) };
+  };
+}

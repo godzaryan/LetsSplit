@@ -4,10 +4,13 @@ import { useState, type ReactNode } from 'react';
 import { Check, ChevronLeft, ChevronRight, ChevronDown, Plus, Wifi } from 'lucide-react';
 import { money } from '@/lib/display';
 import { CalendarIcon, HouseIcon, PowerIcon, ReceiptIcon } from '../ui/Icons';
-import { activeInMonth, billForMonth, monthKey, cents, type Bill, type BillPayment } from '@/lib/bills';
+import { monthKey, cents, type Bill, type BillPayment, type createBillCalendar } from '@/lib/bills';
 
 interface MonthlyFixedExpensesProps {
-  recurringExpenses: Bill[];
+  hasBills: boolean;
+  month: string;
+  onMonthChange: (month: string) => void;
+  getBillMonth: ReturnType<typeof createBillCalendar>;
   expenses: BillPayment[];
   currencySymbol: string;
   currentRole: string;
@@ -21,10 +24,10 @@ function readableDate(date: string) {
 }
 
 export default function MonthlyFixedExpenses({
-  recurringExpenses, expenses, currencySymbol, currentRole, getMemberName, renderPayments, onSettleMonth,
+  hasBills, month, onMonthChange, getBillMonth, expenses, currencySymbol,
+  currentRole, getMemberName, renderPayments, onSettleMonth,
 }: MonthlyFixedExpensesProps) {
   const thisMonth = monthKey(new Date());
-  const [month, setMonth] = useState(thisMonth);
   const [expanded, setExpanded] = useState<string[]>([]);
   const cycleDateStr = month + '-01';
   const current = new Date(cycleDateStr + 'T12:00:00');
@@ -33,7 +36,7 @@ export default function MonthlyFixedExpenses({
 
   const selectMonth = (next: string) => {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(next)) return;
-    setMonth(next);
+    onMonthChange(next);
     setExpanded([]);
   };
 
@@ -42,26 +45,13 @@ export default function MonthlyFixedExpenses({
     selectMonth(monthKey(date));
   };
 
-  const payments = new Map<string, BillPayment[]>();
-  const history = new Set<string>();
-  for (const entry of expenses) {
-    if (!entry.recurring_expense_id) continue;
-    history.add((entry.cycle_date || entry.date).slice(0, 7));
-    if (!entry.cycle_date) continue;
-    const key = entry.cycle_date.slice(0, 7) + entry.recurring_expense_id;
-    const list = payments.get(key) ?? [];
-    list.push(entry);
-    payments.set(key, list);
-  }
   const year = current.getFullYear();
   const months = Array.from({ length: 12 }, (_, i) => {
     const key = `${year}-${String(i + 1).padStart(2, '0')}`;
-    const entries = recurringExpenses.filter(bill => activeInMonth(bill, key))
-      .map(bill => billForMonth(bill, payments.get(key + bill.id) ?? []));
-    const left = entries.filter(item => !item.settled).length;
+    const { entries, left, hasHistory } = getBillMonth(key);
     const status = !entries.length ? 'empty' : !left ? 'paid'
       : key > thisMonth && entries.every(item => !item.payments.length) ? 'planned' : 'open';
-    const label = { empty: history.has(key) ? 'History' : 'No bills', paid: 'Clear', planned: 'Planned', open: `${left} left` }[status];
+    const label = { empty: hasHistory ? 'History' : 'No bills', paid: 'Clear', planned: 'Planned', open: `${left} left` }[status];
     const name = new Date(year, i, 1).toLocaleDateString('en-US', { month: 'short' });
     return { key, name, entries, label, status };
   });
@@ -121,7 +111,7 @@ export default function MonthlyFixedExpenses({
       {!bills.length && !otherPayments.length && <div className="card empty-bills">
         <CalendarIcon size={36} />
         <h3>No bills for {monthLabel}</h3>
-        <p>{!recurringExpenses.length && currentRole === 'owner'
+        <p>{!hasBills && currentRole === 'owner'
           ? 'Use Manage bills to add rent, utilities or another shared bill.'
           : 'Pick another month to view scheduled bills.'}</p>
       </div>}

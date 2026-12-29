@@ -7,19 +7,21 @@ import { useState, useMemo, useEffect } from 'react';
 import { useProgressRouter } from '@/components/ui/GlobalLoader';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import ExpenseCard from './ExpenseCard';
-import GroupInsights, { type Activity } from './GroupInsights';
+import GroupInsights from './GroupInsights';
 import BalanceSummary from './BalanceSummary';
 import MonthlyFixedExpenses from './MonthlyFixedExpenses';
+import GroupTabs from './GroupTabs';
 import { portraitIndex } from '@/lib/portraits';
 import { Brand, ProfileButton, useWorkspace } from '../dashboard/DashboardShell';
 import { Face, FacePicker, portraitCount, rememberPortrait, readPortrait } from '../ui/Faces';
 import Sheet from '../ui/Sheet';
 import Link from '@/components/ui/ProgressLink';
 import { useSearchParams } from 'next/navigation';
+import { createBillCalendar, monthKey } from '@/lib/bills';
 import { money, symbolFor, isTrackingTemplate } from '@/lib/display';
-import { PeopleIcon, ReceiptIcon, CalendarIcon, HouseIcon } from '../ui/Icons';
-import { Plus, SlidersHorizontal, ArrowUpRight, ArrowRight, ChevronRight, ChevronDown,
-  Settings, History, Download, Search, Rows2, Rows3, LogIn, UserRound, Scale, UserPlus, ChevronLeft } from 'lucide-react';
+import { PeopleIcon, HouseIcon } from '../ui/Icons';
+import { Plus, SlidersHorizontal, ArrowUpRight, ChevronRight, ChevronDown,
+  Settings, History, Download, Search, Rows2, Rows3, LogIn, UserRound, Scale, ChevronLeft } from 'lucide-react';
 import { exportToCSV } from '@/lib/export';
 
 const AddExpenseModal = dynamic(() => import('./AddExpenseModal'), { loading: DialogLoader });
@@ -38,7 +40,6 @@ interface GroupViewProps {
   currentRole: string;
   recurringExpenses?: any[];
   billsUnavailable: boolean;
-  activity: Activity[] | null;
 }
 
 export default function GroupView({
@@ -51,7 +52,6 @@ export default function GroupView({
   currentRole,
   recurringExpenses: templates = [],
   billsUnavailable,
-  activity,
 }: GroupViewProps) {
   const workspace = useWorkspace();
   const query = useSearchParams();
@@ -60,7 +60,11 @@ export default function GroupView({
   const [personId, setPersonId] = useState('');
   const [portrait, setPortrait] = useState<number | null>(null);
   const [editor, setEditor] = useState('');
-  const recurringExpenses = templates.filter(t => !isTrackingTemplate(t.name));
+  const thisMonth = monthKey(new Date());
+  const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  const billMonth = selectedMonth ?? thisMonth;
+  const recurringExpenses = useMemo(() => templates.filter(t => !isTrackingTemplate(t.name)), [templates]);
+  const getBillMonth = useMemo(() => createBillCalendar(recurringExpenses, expenses), [recurringExpenses, expenses]);
   const [showManageRecurring, setShowManageRecurring] = useState(false);
   const [recurringToPay, setRecurringToPay] = useState<{template: any, cycleDateStr: string, paid: number} | null>(null);
   const [showAddExpense, setShowAddExpense] = useState(false);
@@ -235,11 +239,6 @@ export default function GroupView({
   // Bill payments are financial entries, but their history lives on the Bills tab.
   const regularExpenses = expenses.filter(expense => !expense.recurring_expense_id);
   const totalExpenses = expenses.reduce((sum: number, e: any) => sum + Number(e.total_amount), 0);
-  const tabs = [
-    {key: 'people', label: 'People', Icon: PeopleIcon},
-    {key: 'expenses', label: 'Expenses', Icon: ReceiptIcon},
-    {key: 'bills', label: 'Bills', Icon: CalendarIcon},
-  ];
   let processedExpenses = [...regularExpenses];
   
   if (searchQuery.trim()) {
@@ -303,6 +302,11 @@ export default function GroupView({
     return 0;
   });
 
+  // Outside Expenses, show what opening its default This Month view will display.
+  const expenseCount = activeTab === 'expenses' ? processedExpenses.length
+    : regularExpenses.filter(expense => expense.date.startsWith(thisMonth)).length;
+  const remainingBills = billsUnavailable ? null : getBillMonth(billMonth).left;
+
   const handleExport = () => {
     exportToCSV(expenses, settlements, members, group.name, currencySymbol, getMemberName);
   };
@@ -324,12 +328,11 @@ export default function GroupView({
   }, [members, expenses]);
   const selected = members.find(m => m.id === personId);
   const pending = currentRole === 'owner' || currentRole === 'admin' ? accessRows.filter(m => m.status === 'pending').length : 0;
-  const archived = members.filter(m => m.roster_state === 'archived');
-  const outstanding = simplifiedDebts.reduce((sum, debt) => sum + debt.amount, 0);
 
   function changeTab(tab: string) {
     setMenu(false);
     setPersonId('');
+    if (tab !== 'bills') setSelectedMonth(null);
     setActiveTab(tab);
     const url = new URL(window.location.href);
     if (tab === 'bills' || tab === 'audit') url.searchParams.set('tab', tab);
@@ -370,7 +373,7 @@ export default function GroupView({
   function expenseRows(rows: typeof expenses) {
     return rows.map(e => <ExpenseCard key={e.id} expense={e} group={group} members={members}
       currencySymbol={currencySymbol} getMemberName={getMemberName} currentMemberId={currentMemberId}
-      currentRole={currentRole} viewMode={activeTab === 'people' ? 'comfortable' : viewMode}
+      currentRole={currentRole} viewMode={viewMode}
       onEdit={value => { setExpenseToEdit(value); setShowAddExpense(true); }}
       onDelete={handleDeleteExpense} />);
   }
@@ -389,15 +392,14 @@ export default function GroupView({
     <div className="workspace group-workspace">
       <header className="main-header">
         <Brand />
-        <nav className="tabs" aria-label="Group">
-          {tabs.map(({label, key, Icon}) => <button key={key} aria-pressed={activeTab === key} onClick={() => key === 'expenses' ? showExpenses() : changeTab(key)}>
-            <Icon size={19} />{label}
-          </button>)}
-        </nav>
+        <GroupTabs activeTab={activeTab} expenseCount={expenseCount} remainingBills={remainingBills}
+          onSelect={tab => tab === 'expenses' ? showExpenses() : changeTab(tab)} />
         <div className="row group-actions">
           {activeTab === 'bills' && !billsUnavailable && currentRole === 'owner'
             ? <button className="btn-primary add" onClick={() => setShowManageRecurring(true)}><SlidersHorizontal size={17} />Manage bills</button>
-            : <button className="btn-primary add" onClick={openNewExpense}><Plus size={18} />{approvedMembers.length ? 'Add expense' : 'Add person'}</button>}
+            : (approvedMembers.length > 0 || activeTab !== 'people') && <button className="btn-primary add" onClick={openNewExpense}>
+              <Plus size={18} />{approvedMembers.length ? 'Add expense' : 'Add person'}
+            </button>}
           <ProfileButton compact />
         </div>
       </header>
@@ -437,36 +439,10 @@ export default function GroupView({
           </div> : <div className="welcome card">
             <div className="welcome-faces">{[0,1,2,3].map(i => <Face key={i} index={i} large />)}</div>
             <h2>Who’s splitting?</h2>
-            <p>Add people for expenses. Invite others to manage this group with a code.</p>
-            <div className="row"><button className="btn-primary" onClick={openNewExpense}>Add person</button>
-              <button className="btn-secondary" onClick={() => changeTab('settings')}>Invite code</button></div>
+            <p>Tap the member count above to add your first member, or open the group menu to invite others.</p>
           </div>}
 
-          {members.length > 0 && <div className="settle-strip card">
-            <div><h2>Settle up</h2><small>{outstanding ? format(outstanding) + ' outstanding' : 'All settled'}</small></div>
-            {simplifiedDebts.slice(0,3).map(debt => <button className="debt" key={debt.from + debt.to} onClick={() => setShowSettleUp(true)}>
-              <span className="pair">{avatar(debt.from)}<ArrowRight size={16} />{avatar(debt.to)}</span>
-              <span><strong>{format(debt.amount)}</strong><small>{getMemberName(debt.from)} to {getMemberName(debt.to)}</small></span>
-            </button>)}
-            <button className="round action" onClick={() => setShowSettleUp(true)} aria-label="Settle up"><ChevronRight size={20} /></button>
-          </div>}
-          {(archived.length > 0 || simplifiedDebts.length > 3) && <button className="text-link" onClick={() => changeTab('balances')}>
-            All balances{archived.length ? ` · ${archived.length} archived` : ''}<ChevronRight size={15} />
-          </button>}
-          <section className="recent">
-            <div className="between"><h2>Recent expenses</h2>
-              {regularExpenses.length > 0 && <button className="text-link" onClick={() => showExpenses()}>View all<ChevronRight size={15} /></button>}
-            </div>
-            {regularExpenses.length ? expenseRows(regularExpenses.slice(0,5)) : <p>Your first shared expense will appear here.</p>}
-          </section>
-          <div className="actions group-tools">
-            <button onClick={() => { setEditor('new'); changeTab('members'); }}><UserPlus size={17} />Add person</button>
-            <button onClick={() => { setEditor(''); changeTab('members'); }}><PeopleIcon size={17} />Manage people</button>
-            <button onClick={() => changeTab('settings')}><Settings size={17} />Settings & invite</button>
-            <button onClick={() => changeTab('audit')}><History size={17} />Activity</button>
-          </div>
-          <GroupInsights expenses={expenses} bills={billsUnavailable ? null : recurringExpenses} activity={activity}
-            symbol={currencySymbol} onBills={() => changeTab('bills')} onActivity={() => changeTab('audit')} />
+          <GroupInsights expenses={expenses} symbol={currencySymbol} />
         </div>}
 
         {activeTab === 'expenses' && <section className="animate-fade-in">
@@ -503,7 +479,8 @@ export default function GroupView({
             <p>Couldn’t load this group’s bills.</p>
             {expenseRows(expenses.filter(e => e.recurring_expense_id))}
             <button className="btn-secondary" onClick={() => router.refresh()}>Try again</button>
-          </div> : <MonthlyFixedExpenses recurringExpenses={recurringExpenses} getMemberName={getMemberName}
+          </div> : <MonthlyFixedExpenses month={billMonth} onMonthChange={setSelectedMonth} getBillMonth={getBillMonth}
+            hasBills={recurringExpenses.length > 0} getMemberName={getMemberName}
             expenses={expenses} currencySymbol={currencySymbol} currentRole={currentRole}
             renderPayments={expenseRows} onSettleMonth={(expense, cycleDateStr, paid) => {
               if (!approvedMembers.length) return openNewExpense();

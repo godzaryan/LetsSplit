@@ -102,19 +102,12 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
     .eq('group_id', groupId)
     .eq('is_active', true);
 
-  const activityQuery = supabase.from('audit_logs')
-    .select('id,action,created_at,entity_type')
-    .eq('group_id', groupId)
-    .order('created_at', { ascending: false })
-    .limit(5);
-
   // These reads are independent, but none can start until membership is approved.
   const [
     { data: expenses, error: expenseError },
     { data: settlements, error: settlementError },
     { data: recurringExpenses, error: billError },
-    { data: activity, error: activityError },
-  ] = await Promise.all([expensesQuery, settlementsQuery, billsQuery, activityQuery]);
+  ] = await Promise.all([expensesQuery, settlementsQuery, billsQuery]);
 
   // Do not render zero balances when part of the ledger failed to load.
   if (expenseError || settlementError) throw expenseError ?? settlementError;
@@ -132,7 +125,6 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
       expenses={expenses || []}
       recurringExpenses={recurringExpenses || []}
       billsUnavailable={!!billError}
-      activity={activityError ? null : activity ?? []}
       settlements={settlements || []}
       currentUserId={user.id}
       currentMemberId={currentMember.id}
