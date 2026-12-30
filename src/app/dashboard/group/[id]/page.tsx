@@ -1,3 +1,4 @@
+import { verified } from '@/lib/auth/identity';
 import { createClient } from '@/lib/supabase/server';
 import { redirect, notFound } from 'next/navigation';
 import GroupView from '@/components/group/GroupView';
@@ -7,7 +8,7 @@ export default async function GroupPage({ params }: { params: Promise<{ id: stri
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
-  if (!user) redirect('/auth/start');
+  if (!verified(user)) redirect('/auth/login');
 
   // Fetch group details
   const { data: group, error: groupError } = await supabase

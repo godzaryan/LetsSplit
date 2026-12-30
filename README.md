@@ -4,7 +4,7 @@ LetsSplit is a Next.js app for sharing expenses and tracking bills with a group.
 
 ## Run locally
 
-Use Node.js 24 and npm. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` for a separate development project with the LetsSplit schema. Leave `LETSSPLIT_GUEST_CREATION_ENABLED` off until the checks in the [authentication runbook](supabase/GUEST_AUTH.md) pass. The runbook covers Turnstile, recovery and existing sessions.
+Use Node.js 24 and npm. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` for a separate development project with the LetsSplit schema. Leave `LETSSPLIT_EMAIL_SIGNUP_ENABLED` off until the [email login runbook](supabase/EMAIL_AUTH.md) checks pass. It covers Gmail SMTP, Turnstile, server-only credentials and existing sessions.
 
 ```sh
 npm ci

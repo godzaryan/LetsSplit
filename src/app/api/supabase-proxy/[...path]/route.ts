@@ -1,73 +1,58 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { type NextRequest } from 'next/server';
+import { createClient } from '@/lib/supabase/server';
+import { verified } from '@/lib/auth/identity';
+import { privateHeaders, reply, sameOrigin } from '@/lib/auth/http';
 
-export const runtime = 'edge';
+// Keep REST policies scoped to the signed-in user. This proxy never accepts an
+// upstream URL, an Auth operation, or a credential supplied by client JS.
+const rest = /^rest\/v1\/(?:groups|group_members|users|audit_logs|expenses|expense_payers|expense_splits|settlements|recurring_expenses|recurring_expense_splits|rpc\/save_roster_member)$/;
 
-// We pull the real Supabase URL directly from the environment variables.
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-
-async function handleRequest(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
-  // Await the params resolution for Next.js 15+ compatibility
-  const resolvedParams = await params;
-  
-  const url = new URL(request.url);
-  url.searchParams.delete('path'); // Next.js often injects dynamic route parameters into the query string
-
-  // Construct the target URL using the path array and original search parameters
-  const targetPath = resolvedParams.path ? resolvedParams.path.join('/') : '';
-  const targetUrl = `${SUPABASE_URL}/${targetPath}${url.search}`;
-
-  const headers = new Headers(request.headers);
-  // Remove host so the fetch uses the target URL's host naturally
-  headers.delete('host');
-  headers.delete('cookie'); // Supabase uses the SDK bearer token, never app cookies.
-  headers.delete('sb-forwarded-for');
-
+async function handle(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
+  const { path } = await params;
+  const route = path.join('/');
+  const read = request.method === 'GET';
+  const receipt = /^storage\/v1\/object\/(?:sign\/)?receipts\/[a-f\d-]{36}\/[^/]+$/i.test(route);
+  if (!rest.test(route) && !receipt) return reply(404, 'Unavailable');
+  if (!read && !sameOrigin(request)) return reply(403, 'Request denied.');
+  if (path.some(part => part === '.' || part === '..' || /[\/\\]/.test(part))) return reply(400, 'Invalid path.');
+  if (receipt && (read ? path[3] !== 'sign' : request.method !== 'POST' || path[3] !== 'receipts')) return reply(405);
 
   try {
-    const response = await fetch(targetUrl, {
-      method: request.method,
-      headers,
-      body: request.method !== 'GET' && request.method !== 'HEAD' ? request.body : undefined,
-      redirect: 'manual',
-      cache: 'no-store',
-    });
-
-    const responseHeaders = new Headers(response.headers);
-
-    responseHeaders.set('Cache-Control', 'private, no-store');
-    responseHeaders.delete('set-cookie');
-    if (request.method === 'GET' && targetPath.startsWith('storage/v1/object/')) {
-      responseHeaders.set('Content-Security-Policy', "sandbox; default-src 'none'");
-      responseHeaders.set('X-Content-Type-Options', 'nosniff');
+    const db = await createClient();
+    const { data: { user }, error } = await db.auth.getUser();
+    if (error || !verified(user)) return reply(401, 'Log in to continue.');
+    if (!receipt || !read) {
+      if (request.headers.get('x-letssplit-account') !== user.id) return reply(409, 'Your account changed. Reload to continue.');
     }
-    // Keep upstream redirects on the proxy.
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      let location = responseHeaders.get('Location');
-      if (location) {
-        // Rewrite Supabase's URL to our proxy URL so the browser doesn't try to visit the banned domain
-        if (location.startsWith(SUPABASE_URL)) {
-          location = location.replace(SUPABASE_URL, `${url.origin}/api/supabase-proxy`);
-        }
-        responseHeaders.set('Location', location);
-      }
-    }
-
-    return new NextResponse(response.body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: responseHeaders,
+    const { data: { session } } = await db.auth.getSession();
+    if (!session) return reply(401, 'Log in to continue.');
+    const headers = new Headers({
+      apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      authorization: 'Bearer ' + session.access_token,
     });
+    for (const key of ['content-type', 'accept', 'prefer', 'range', 'range-unit', 'x-upsert', 'cache-control']) {
+      const value = request.headers.get(key);
+      if (value) headers.set(key, value);
+    }
+    const url = new URL('/' + path.map(encodeURIComponent).join('/'), process.env.NEXT_PUBLIC_SUPABASE_URL);
+    url.search = request.nextUrl.search;
+    const result = await fetch(url, {
+      method: request.method, headers, body: read ? undefined : await request.arrayBuffer(),
+      cache: 'no-store', redirect: 'error',
+    });
+    const out = new Headers({ ...privateHeaders, 'X-Content-Type-Options': 'nosniff' });
+    if (receipt) out.set('Content-Security-Policy', "sandbox; default-src 'none'");
+    for (const key of ['content-type', 'content-range', 'content-disposition']) {
+      const value = result.headers.get(key);
+      if (value) out.set(key, value);
+    }
+    return new Response(result.body, { status: result.status, headers: out });
   } catch {
-    return NextResponse.json(
-      { error: 'Upstream service unavailable' },
-      { status: 502 }
-    );
+    return reply(503, 'Connection unavailable. Try again shortly.');
   }
 }
 
-export const GET = handleRequest;
-export const POST = handleRequest;
-export const PUT = handleRequest;
-export const PATCH = handleRequest;
-export const DELETE = handleRequest;
-export const OPTIONS = handleRequest;
+export const GET = handle;
+export const POST = handle;
+export const PATCH = handle;
+export const DELETE = handle;

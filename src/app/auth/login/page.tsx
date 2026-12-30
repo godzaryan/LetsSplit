@@ -1,5 +1,6 @@
-import { redirect } from 'next/navigation';
+import AccountPage from '@/components/auth/AccountPage';
+import { afterLogin } from '@/lib/auth/identity';
 
-export default function LegacyEntry() {
-  redirect('/auth/recover');
+export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  return <AccountPage destination={afterLogin((await searchParams).next)} />;
 }

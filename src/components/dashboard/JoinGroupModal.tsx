@@ -1,56 +1,55 @@
 'use client';
 
-import { errorMessage } from '@/lib/display';
+import { useRef, useState } from 'react';
+import { Check } from 'lucide-react';
+import { submit } from '@/lib/auth/browser';
+import { parseInvite } from '@/lib/auth/invites';
 import { Busy } from '../ui/Brand';
-import { createClient } from '@/lib/supabase/client';
-import { useProgressRouter } from '@/components/ui/GlobalLoader';
-import { useState } from 'react';
+import { useProgressRouter } from '../ui/GlobalLoader';
 import Sheet from '../ui/Sheet';
 
-export default function JoinGroupModal({ onClose }: { onClose: () => void }) {
-  const [inviteCode, setInviteCode] = useState('');
-  const [loading, setLoading] = useState(false);
+export function JoinRequest({ accountId, invitation, onDone }: {
+  accountId: string; invitation?: string; onDone: () => void;
+}) {
+  const [input, setInput] = useState('');
+  const [state, setState] = useState<'ready' | 'waiting' | 'sent'>('ready');
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
-  const router = useProgressRouter();
-  const supabase = createClient();
+  const pending = useRef(false);
 
-  const handleJoin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (loading) return;
-    if (!inviteCode.trim()) return;
-
-    setLoading(true);
+  async function join() {
+    if (pending.current) return;
+    const code = invitation || parseInvite(input, window.location.origin);
+    if (!code) return setError('Paste the complete LetsSplit invitation link or code.');
+    pending.current = true;
     setError('');
+    setState('waiting');
+    const result = await submit('/api/join', { account: accountId, code });
+    if (result.ok) return setState('sent');
+    setError(result.error);
+    setState('ready');
+    pending.current = false;
+  }
 
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Not authenticated');
+  if (state === 'sent') return <div className="stack">
+    <p role="status">Request sent. You’ll see the group in My groups once you’re approved.</p>
+    <button className="btn-primary" onClick={onDone}><Check size={18} />My groups</button>
+  </div>;
 
-      const { error: joinError } = await supabase.rpc('request_group_membership', {
-        p_invite_code: inviteCode.trim(),
-      });
-      if (joinError) throw joinError;
+  return <form className="stack" onSubmit={e => { e.preventDefault(); void join(); }}>
+    {!invitation && <label>Invitation link or code
+      <input className="input-field" value={input} onChange={e => { setInput(e.target.value); setError(''); }}
+        placeholder="Paste your invitation" required maxLength={512} autoComplete="off" spellCheck={false} autoCapitalize="none" />
+    </label>}
+    <p>An owner or admin needs to approve your request before you can see the group.</p>
+    {error && <p className="danger" role="alert">{error}</p>}
+    <button className="btn-primary" disabled={state === 'waiting' || !(invitation || input.trim())}>
+      {state === 'waiting' ? <Busy>Sending request…</Busy> : 'Request to join'}
+    </button>
+  </form>;
+}
 
-      setSuccess(true);
-      router.refresh();
-      
-    } catch (err) {
-      setError(errorMessage(err, 'Couldn’t send your request to join this group.'));
-      setLoading(false);
-    }
-  };
-
-  return <Sheet title={success ? 'Request sent' : 'Join a group'} onClose={onClose} busy={loading && !success}>
-    {success ? <div className="stack">
-      <p role="status">The group will appear in My groups when an owner or admin approves your request.</p>
-      <button className="btn-primary" onClick={onClose}>Done</button>
-    </div> : <form onSubmit={handleJoin} className="stack">
-      <p>Enter the invitation code from your group.</p>
-      <label>Invite code<input className="input-field" value={inviteCode} onChange={e => setInviteCode(e.target.value)}
-        required autoCapitalize="none" spellCheck={false} autoComplete="off" placeholder="Ab3xK9mQ" /></label>
-      {error && <p className="danger" role="alert">{error}</p>}
-      <button className="btn-primary" disabled={loading || !inviteCode.trim()}>{loading ? <Busy>Sending request…</Busy> : 'Request to join'}</button>
-    </form>}
-  </Sheet>;
+export default function JoinGroupModal({ accountId, onClose }: { accountId: string; onClose: () => void }) {
+  const router = useProgressRouter();
+  const finish = () => { onClose(); router.refresh(); };
+  return <Sheet title="Join a group" onClose={finish}><JoinRequest accountId={accountId} onDone={finish} /></Sheet>;
 }

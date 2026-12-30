@@ -1,4 +1,5 @@
 import { createServerClient } from '@supabase/ssr';
+import { cookieKey, cookieOptions } from './cookies';
 import { cookies } from 'next/headers';
 
 export async function createClient() {
@@ -8,9 +9,7 @@ export async function createClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
-      cookieOptions: {
-        name: 'sb-letssplit-auth-token',
-      },
+      cookieOptions: { ...cookieOptions, name: cookieKey },
       cookies: {
         getAll() {
           return cookieStore.getAll();

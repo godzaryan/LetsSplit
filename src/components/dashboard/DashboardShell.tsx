@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Link from '@/components/ui/ProgressLink';
-import { createClient } from '@/lib/supabase/client';
+import { watchAccount } from '@/lib/auth/browser';
 import { usePathname } from 'next/navigation';
 import { useProgressRouter } from '@/components/ui/GlobalLoader';
 import { createContext, useContext, useState, useEffect } from 'react';
@@ -25,10 +25,12 @@ interface Group {
 
 export default function DashboardShell({
   user,
+  accountId,
   groups,
   children,
 }: {
   user: Profile | null;
+  accountId: string;
   groups: Group[];
   children: React.ReactNode;
 }) {
@@ -39,19 +41,7 @@ export default function DashboardShell({
   const pathname = usePathname();
 
   const router = useProgressRouter();
-  useEffect(() => {
-    try { localStorage.setItem('letssplit.session-seen', '1'); } catch { /* Storage unavailable */ }
-    const { data } = createClient().auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') window.location.replace('/auth/recover');
-      if (session && user?.id && session.user.id !== user.id) window.location.reload();
-    });
-    const revalidate = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
-    window.addEventListener('pageshow', revalidate);
-    return () => {
-      data.subscription.unsubscribe();
-      window.removeEventListener('pageshow', revalidate);
-    };
-  }, [user?.id]);
+  useEffect(watchAccount, []);
 
   useEffect(() => {
     if (!notice) return;
@@ -65,6 +55,7 @@ export default function DashboardShell({
   const profile = () => { setNotice(false); setShowProfile(true); };
 
   return <Workspace.Provider value={{ groups, create, join, profile, user }}>
+    <span hidden data-account={accountId} />
     {pathname === '/dashboard' && <div className="workspace">
       <header className="between">
         <Brand />
@@ -88,9 +79,9 @@ export default function DashboardShell({
       {pending.map(g => <p className="card pending" key={g.id}>{g.name} · Waiting for approval</p>)}
     </div>}
     {children}
-    {showCreateModal && <GroupOnboardingWizard onClose={() => setShowCreateModal(false)} />}
-    {showJoinModal && <JoinGroupModal onClose={() => setShowJoinModal(false)} />}
-    {showProfile && <ProfileSheet user={user} onClose={() => setShowProfile(false)} onSaved={() => {
+    {showCreateModal && <GroupOnboardingWizard accountId={accountId} onClose={() => setShowCreateModal(false)} />}
+    {showJoinModal && <JoinGroupModal accountId={accountId} onClose={() => setShowJoinModal(false)} />}
+    {showProfile && <ProfileSheet accountId={accountId} user={user} onClose={() => setShowProfile(false)} onSaved={() => {
       setShowProfile(false);
       setNotice(true);
       router.refresh();

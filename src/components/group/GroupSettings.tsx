@@ -1,5 +1,6 @@
 'use client';
 
+import ShareInvite from '../dashboard/ShareInvite';
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { errorMessage, symbolFor } from '@/lib/display';
@@ -9,64 +10,11 @@ import ConfirmDialog from '../ui/ConfirmDialog';
 import { Busy } from '../ui/Brand';
 
 export default function GroupSettings({ group, currentRole }: { group: Group; currentRole: string }) {
-  const [copyState, setCopyState] = useState('');
   const currencySymbol = symbolFor(group.currency);
-
-  const copyInviteCode = async () => {
-    setCopyState('copying');
-    try {
-      await navigator.clipboard.writeText(group.invite_code);
-      setCopyState('copied');
-      setTimeout(() => setCopyState(''), 2000);
-    } catch {
-      setCopyState('blocked');
-    }
-  };
 
   return (
     <div className="animate-fade-in sub-panel">
-      <div className="card" style={{ marginBottom: '16px' }}>
-        <h3 style={{ fontWeight: 700, fontSize: '16px', marginBottom: '16px' }}>Invite Code</h3>
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '12px',
-          flexWrap: 'wrap',
-        }}>
-          <div style={{
-            flex: 1,
-            padding: '14px 18px',
-            background: 'var(--bg-secondary)',
-            borderRadius: '12px',
-            border: '1px solid var(--border-subtle)',
-            fontFamily: 'monospace',
-            fontSize: '20px',
-            fontWeight: 700,
-            letterSpacing: '4px',
-            textAlign: 'center',
-            color: 'var(--accent-primary-light)',
-          }}>
-            {group.invite_code || 'No invite code'}
-          </div>
-          <button
-            className="btn-secondary"
-            disabled={!group.invite_code || copyState === 'copying'}
-            onClick={copyInviteCode}
-            style={{ whiteSpace: 'nowrap', padding: '14px 20px' }}
-          >
-            {copyState === 'copying' ? <Busy>Copying…</Busy> : copyState === 'copied' ? 'Copied' : 'Copy'}
-          </button>
-        </div>
-        {copyState === 'blocked' && <p role="status">Select the code above to copy it manually.</p>}
-        {group.invite_expires_at && (
-          <p style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '8px' }}>
-            Expires: {new Date(group.invite_expires_at).toLocaleDateString()}
-          </p>
-        )}
-        <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginTop: '12px' }}>
-          Share this code with friends so they can join your group.
-        </p>
-      </div>
+      <div className="card" style={{ marginBottom: '16px' }}><ShareInvite group={group} /></div>
 
       <div className="card" style={{ marginBottom: '16px' }}>
         <h3 style={{ fontWeight: 700, fontSize: '16px', marginBottom: '12px' }}>Group Details</h3>

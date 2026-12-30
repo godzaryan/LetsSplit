@@ -1,3 +1,5 @@
+> Historical guest rollout only. For the current app follow [Email codes and invitations](EMAIL_AUTH.md). Keep anonymous authentication disabled.
+
 # Guest authentication rollout
 
 The application keeps the existing Supabase project, first-party origin and session cookie name. During rollout, an approved membership continues to resolve by the same Auth UUID, even when the group invitation has expired. Guests have a real Auth UUID. A ghost member has no login. Recovery verifies ownership in Supabase Auth and opens that identity's original workspace. It never combines two ledgers.

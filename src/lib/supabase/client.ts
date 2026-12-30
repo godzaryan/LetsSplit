@@ -1,21 +1,25 @@
+import { createClient as createDataClient } from '@supabase/supabase-js';
 import { trackedFetch } from '../activity';
-import { createBrowserClient } from '@supabase/ssr';
 
-export function createClient() {
-  // Use the Edge API proxy in the browser to bypass ISP blocks,
-  // but fallback to the direct URL if running on the server.
-  const supabaseUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/api/supabase-proxy`
-    : process.env.NEXT_PUBLIC_SUPABASE_URL!;
-
-  return createBrowserClient(
-    supabaseUrl,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      global: { fetch: trackedFetch },
-      cookieOptions: {
-        name: 'sb-letssplit-auth-token',
+// The SDK formats queries. Only the server attaches the authenticated user's token.
+function dataClient() {
+  const url = typeof window === 'undefined' ? 'http://localhost'
+    : window.location.origin + '/api/supabase-proxy';
+  return createDataClient(url, 'same-origin-proxy', {
+    accessToken: async () => null,
+    global: {
+      fetch(input, init) {
+        const headers = new Headers(init?.headers);
+        const account = typeof document !== 'undefined' && document.querySelector('[data-account]')?.getAttribute('data-account');
+        if (account) headers.set('x-letssplit-account', account);
+        return trackedFetch(input, { ...init, headers });
       },
-    }
-  );
+    },
+  });
+}
+
+let browser: ReturnType<typeof dataClient> | undefined;
+export function createClient() {
+  if (typeof window === 'undefined') return dataClient();
+  return browser ??= dataClient();
 }

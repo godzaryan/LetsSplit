@@ -1,13 +1,13 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
-import { ArrowUpRight, Camera, Check, KeyRound, Pencil } from 'lucide-react';
+import { Camera, Check, Pencil } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { portraitIndex, portraitUrl } from '@/lib/portraits';
 import { Busy } from '../ui/Brand';
 import { FacePicker, ProfileAvatar } from '../ui/Faces';
 import { useProgressRouter } from '../ui/GlobalLoader';
-import Link from '../ui/ProgressLink';
+import SignOut from '../auth/SignOut';
 import Sheet from '../ui/Sheet';
 
 export interface Profile {
@@ -19,15 +19,15 @@ export interface Profile {
   updated_at: string | null;
 }
 
-type Props = { user: Profile | null; onClose: () => void; onSaved: () => void };
+type Props = { accountId: string; user: Profile | null; onClose: () => void; onSaved: () => void };
 
-export default function ProfileSheet({ user, onClose, onSaved }: Props) {
+export default function ProfileSheet({ accountId, user, onClose, onSaved }: Props) {
   const router = useProgressRouter();
   const [original] = useState(user);
   const [name, setName] = useState(original?.display_name ?? '');
   const [upi, setUpi] = useState(original?.upi_id ?? '');
   const [avatar, setAvatar] = useState(original?.avatar_url ?? null);
-  const [screen, setScreen] = useState<'edit' | 'avatar' | 'close' | 'recover'>('edit');
+  const [screen, setScreen] = useState<'edit' | 'avatar' | 'close'>('edit');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
@@ -36,7 +36,7 @@ export default function ProfileSheet({ user, onClose, onSaved }: Props) {
     <div className="stack">
       <p role="alert">Your profile could not be loaded.</p>
       <button className="btn-primary" onClick={() => { onClose(); router.refresh(); }}>Refresh workspace</button>
-      <Link href="/auth/recover" className="btn-secondary">Recovery & device access</Link>
+      <SignOut account={accountId} />
     </div>
   </Sheet>;
 
@@ -60,12 +60,11 @@ export default function ProfileSheet({ user, onClose, onSaved }: Props) {
     setError('');
     try {
       const supabase = createClient();
-      const { data: { user: current }, error: authError } = await supabase.auth.getUser();
-      if (authError || current?.id !== original.id) {
+      if (accountId !== original.id) {
         setError('Could not confirm this workspace. Refresh before saving.');
         return;
       }
-      let update = supabase.from('users').update(changes).eq('id', current.id);
+      let update = supabase.from('users').update(changes).eq('id', accountId);
       if (original.updated_at) update = update.eq('updated_at', original.updated_at);
       const { data, error: updateError } = await update.select('id').maybeSingle();
       if (updateError) throw updateError;
@@ -101,10 +100,7 @@ export default function ProfileSheet({ user, onClose, onSaved }: Props) {
       <p>Your saved profile will stay as it was.</p>
       <div className="actions">
         <button className="btn-primary" onClick={goBack}>Keep editing</button>
-        <button className="btn-secondary danger" onClick={() => {
-          onClose();
-          if (screen === 'recover') router.push('/auth/recover');
-        }}>Discard changes</button>
+        <button className="btn-secondary danger" onClick={onClose}>Discard changes</button>
       </div>
     </div>
   </Sheet>;
@@ -134,11 +130,7 @@ export default function ProfileSheet({ user, onClose, onSaved }: Props) {
           onChange={e => { setUpi(e.target.value); setError(''); }} />
       </label>
       <small>Group members can see these details. Names and payment details set in a group take priority.</small>
-      {busy ? <span className="row"><KeyRound size={18} /> Recovery & device access</span> :
-        <Link className="recovery-link" href="/auth/recover" prefetch={false} onClick={event => {
-          if (dirty) { event.preventDefault(); setScreen('recover'); }
-          else onClose();
-        }}><KeyRound size={18} /> Recovery & device access <ArrowUpRight size={16} /></Link>}
+      <SignOut account={accountId} disabled={busy} dirty={dirty} />
       {error && <p className="danger" role="alert">{error}</p>}
       <button type="submit" className="btn-primary" disabled={!dirty || busy || !name.trim()}>
         {busy ? <Busy>Saving profile…</Busy> : <><Check size={18} />Save changes</>}

@@ -405,7 +405,7 @@ export default function GroupView({
       {menu && <Sheet title="Group menu" onClose={() => setMenu(false)}>
         <div className="menu">
           <button onClick={() => { setEditor(''); changeTab('members'); }}><PeopleIcon size={18} />Manage people{pending ? ` (${pending} pending)` : ''}</button>
-          <button onClick={() => changeTab('settings')}><Settings size={18} />Settings & invite code</button>
+          <button onClick={() => changeTab('settings')}><Settings size={18} />Settings & invite</button>
           <button onClick={() => changeTab('balances')}><Scale size={18} />All balances</button>
           <button onClick={() => changeTab('audit')}><History size={18} />Activity</button>
           <button onClick={() => { setMenu(false); handleExport(); }}><Download size={18} />Export CSV</button>

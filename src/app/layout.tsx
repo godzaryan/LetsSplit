@@ -1,7 +1,6 @@
 import localFont from "next/font/local";
 import type { Metadata, Viewport } from "next";
 import { origin, siteDescription } from "@/lib/seo";
-import Script from "next/script";
 import "./globals.css";
 import GlobalLoader from "@/components/ui/GlobalLoader";
 import Footer from "@/components/ui/Footer";
@@ -43,14 +42,6 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={geist.variable}>
-      <head>
-        <Script
-          async
-          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7359217244297308"
-          crossOrigin="anonymous"
-          strategy="lazyOnload"
-        />
-      </head>
       <body>
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
           <GlobalLoader>

@@ -10,12 +10,14 @@ import { initialRent, priceForBill } from '@/lib/bills';
 import { money, symbolFor } from '@/lib/display';
 import { Face, FacePicker, portraitCount, rememberPortrait } from '../ui/Faces';
 import Sheet from '../ui/Sheet';
+import ShareInvite, { type Invitation } from './ShareInvite';
 
 const steps = ['Name your group', 'Who’s splitting?', 'Monthly rent', 'Review your group'];
 type Person = { name: string; face: number };
 
-export default function GroupOnboardingWizard({ onClose }: { onClose: () => void }) {
+export default function GroupOnboardingWizard({ accountId, onClose }: { accountId: string; onClose: () => void }) {
   const router = useProgressRouter();
+  const [createdGroup, setCreatedGroup] = useState<(Invitation & { id: string }) | null>(null);
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState('INR');
@@ -73,18 +75,16 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
     try {
       const bill = includeRent ? initialRent(rent) : null;
       const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Open your workspace again to finish setup.');
       const { data: group, error: groupError } = await supabase.from('groups').insert({
-        name: name.trim(), currency, created_by: user.id,
+        name: name.trim(), currency, created_by: accountId,
         labels: ['Rent', 'Utilities', 'Groceries', 'Food'],
-      }).select('id').single();
+      }).select('id,invite_code,invite_expires_at').single();
       if (groupError) throw groupError;
       created = group.id;
 
       // The owner is an access row. Only the people explicitly listed below enter splits.
       const { data: owner, error: ownerError } = await supabase.from('group_members').insert({
-        group_id: created, user_id: user.id, role: 'owner', added_by: user.id,
+        group_id: created, user_id: accountId, role: 'owner', added_by: accountId,
       }).select().single();
       if (ownerError) throw ownerError;
       ownerSaved = true;
@@ -93,13 +93,13 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
         setStage('Adding people…');
         const rows = roster.map(p => ({
           group_id: created, ghost_name: p.name.trim(), is_ghost: true, status: 'approved',
-          role: 'member', added_by: user.id,
+          role: 'member', added_by: accountId,
         }));
         const { data, error: rosterError } = await supabase.from('group_members').insert(rows).select('id,ghost_name');
         if (rosterError) throw rosterError;
         for (const row of data ?? []) {
           const choice = roster.find(p => p.name.trim() === row.ghost_name);
-          if (choice && !rememberPortrait(`${user.id}.${row.id}`, choice.face)) portraitsSaved = false;
+          if (choice && !rememberPortrait(`${accountId}.${row.id}`, choice.face)) portraitsSaved = false;
         }
       }
       peopleSaved = true;
@@ -117,7 +117,8 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
         setBusy(false);
         return;
       }
-      openGroup(created);
+      setBusy(false);
+      setCreatedGroup(group);
     } catch (err) {
       // Never resubmit a completed group insert when a later setup action fails.
       if (created) {
@@ -133,6 +134,13 @@ export default function GroupOnboardingWizard({ onClose }: { onClose: () => void
       setBusy(false);
     }
   }
+
+  if (createdGroup) return <Sheet title="Group created" onClose={() => openGroup(createdGroup.id)}>
+    <div className="stack">
+      <ShareInvite group={createdGroup} />
+      <button className="btn-secondary" onClick={() => openGroup(createdGroup.id)}>Open group<ChevronRight size={18} /></button>
+    </div>
+  </Sheet>;
 
   return <Sheet title={discard ? 'Discard setup?' : 'New group'} onClose={close} busy={busy} className="wizard">
     {discard ? <div className="stack">

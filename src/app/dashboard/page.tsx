@@ -1,3 +1,4 @@
+import { verified } from '@/lib/auth/identity';
 import { redirect } from 'next/navigation';
 import { ArrowUpRight, Crown, ShieldCheck } from 'lucide-react';
 import Link from '@/components/ui/ProgressLink';
@@ -13,7 +14,7 @@ type Member = { id: string; group_id: string; roster_state: string; users: { ava
 export default async function DashboardPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect('/auth/start');
+  if (!verified(user)) redirect('/auth/login');
 
   const { data, error } = await supabase.from('group_members')
     .select('role,groups(id,name,currency)').eq('user_id', user.id).eq('is_ghost', false).eq('status', 'approved');

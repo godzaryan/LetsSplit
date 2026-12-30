@@ -1,3 +1,4 @@
+import { verified } from '@/lib/auth/identity';
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import DashboardShell from '@/components/dashboard/DashboardShell';
@@ -12,15 +13,15 @@ export default async function DashboardLayout({
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
-  if (!user) {
-    redirect('/auth/start');
+  if (!verified(user)) {
+    redirect('/auth/login');
   }
 
   const [{ data: memberships }, { data: profile }] = await Promise.all([
     supabase.from('group_members')
       .select('group_id,role,status,groups(name,currency)')
       .eq('user_id', user.id).eq('is_ghost', false),
-    supabase.from('users').select('id,display_name,email,avatar_url,upi_id,updated_at').eq('id', user.id).single(),
+    supabase.from('users').select('id,display_name,avatar_url,upi_id,updated_at').eq('id', user.id).single(),
   ]);
 
   const groups = memberships?.map(m => {
@@ -35,7 +36,7 @@ export default async function DashboardLayout({
   }) ?? [];
 
   return (
-    <DashboardShell key={user.id} user={profile} groups={groups}>
+    <DashboardShell key={user.id} accountId={user.id} user={profile ? { ...profile, email: user.email } : null} groups={groups}>
       {children}
     </DashboardShell>
   );

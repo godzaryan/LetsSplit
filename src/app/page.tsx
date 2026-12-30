@@ -1,3 +1,4 @@
+import Script from 'next/script';
 import { ArrowUpRight, Plus } from 'lucide-react';
 import Link from '@/components/ui/ProgressLink';
 import { Wordmark } from '@/components/ui/Brand';
@@ -15,16 +16,14 @@ const steps = [
 ];
 
 export default function Home() {
-  const open = process.env.LETSSPLIT_GUEST_CREATION_ENABLED === 'true';
+  const signup = process.env.LETSSPLIT_EMAIL_SIGNUP_ENABLED === 'true';
   const questions = [
     ['How does the bill splitter handle rounding?', 'The calculator divides the total in the smallest currency unit. For ₹100 split three ways, one person pays ₹33.34 and two pay ₹33.33. The shares add up to exactly ₹100.'],
     ['Does the calculator save my bill?', 'The calculator works in your browser and does not add anything to a group. To keep a history, open your workspace and add an expense to a group.'],
     ['What if we paid different amounts?', 'In a LetsSplit group, record how much each person paid, then split the expense equally, by exact amounts, by percentage or by shares. The balances show who owes money and who should get paid back.'],
-    ['How do I join a group?', 'Open My groups, choose Join a group and enter the invite code. Once your request is approved, you can see the group’s expenses and record new ones.'],
+    ['How do I join a group?', 'Open the private invite link, verify your email and request to join. Once your request is approved, you can see the group’s expenses and record new ones.'],
     ['Does LetsSplit send money?', 'No. Pay the other person separately, using their UPI details if available. Record the settlement in LetsSplit once you have paid.'],
-    ['How do I open my workspace?', open
-      ? 'Open LetsSplit to continue on this browser. On another device, use your verified recovery email to restore access to a linked workspace.'
-      : 'A saved session opens your groups automatically. If you have a verified email, choose Recover workspace to request a code. New guest workspaces are paused. The calculator is available to everyone.'],
+    ['How do I log in?', 'Choose Log in and enter the email you used for LetsSplit. Use the code sent to that address to open your groups on this device.'],
   ];
   const data = {
     '@context': 'https://schema.org',
@@ -38,15 +37,21 @@ export default function Home() {
     ],
   };
   return <div className="landing">
+    <Script
+      async
+      src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7359217244297308"
+      crossOrigin="anonymous"
+      strategy="lazyOnload"
+    />
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, '\\u003c') }} />
     <header className="between">
       <Link href="/" className="brand"><Wordmark /></Link>
       <nav aria-label="Main">
         <a href="#how">How it works</a>
         <a href="#faq">FAQ</a>
-        <Link className={open ? 'btn-primary' : 'btn-primary recover'} prefetch={false} href={open ? '/dashboard' : '/auth/recover'}>
-          {open ? 'Open LetsSplit' : 'Recover workspace'} <ArrowUpRight size={17} />
-        </Link>
+        <a className="btn-primary" href="/auth/login">
+          {signup ? 'Create account / Log in' : 'Log in'} <ArrowUpRight size={17} />
+        </a>
       </nav>
     </header>
     <main>
